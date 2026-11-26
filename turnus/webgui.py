@@ -46,9 +46,9 @@ def _helg_arg(verdi) -> int | None:
 
 def _maks_natter_arg(verdi) -> int:
     try:
-        return max(1, min(6, int(verdi or 3)))
+        return max(1, min(6, int(verdi or 2)))
     except (TypeError, ValueError):
-        return 3
+        return 2
 
 
 def _maks_kvelder_arg(verdi) -> int:
@@ -56,6 +56,13 @@ def _maks_kvelder_arg(verdi) -> int:
         return max(1, min(6, int(verdi or 2)))
     except (TypeError, ValueError):
         return 2
+
+
+def _maks_arbeidsdager_arg(verdi) -> int:
+    try:
+        return max(1, min(7, int(verdi or 4)))
+    except (TypeError, ValueError):
+        return 4
 
 
 def generer_json(
@@ -70,8 +77,10 @@ def generer_json(
     motor: str = "greedy",
     laaste: list[dict] | None = None,
     helg_hver_n: int | None = None,
-    maks_natter: int = 3,
+    maks_natter: int = 2,
     maks_kvelder: int = 2,
+    maks_arbeidsdager: int = 4,
+    fri_etter_helg: bool = True,
 ) -> dict:
     defs = skift_defs if skift_defs is not None else skift_lager.skift_defs_for(langvakter)
     bemanning_cfg = standard_bemanning(defs)
@@ -101,13 +110,15 @@ def generer_json(
     motor_status = ""
     motor_tid = None
     motor_merknad = ""
-    maks_natter_arg = max(1, min(6, int(maks_natter or 3)))
+    maks_natter_arg = max(1, min(6, int(maks_natter or 2)))
     maks_kvelder_arg = max(1, min(6, int(maks_kvelder or 2)))
+    maks_arbeidsdager_arg = max(1, min(7, int(maks_arbeidsdager or 4)))
+    fri_etter_helg_arg = bool(fri_etter_helg)
     if motor == "cpsat" and not rotasjon_arg:
         if not cpsat_tilgjengelig():
             motor_merknad = "ortools er ikke installert (pip3 install ortools) \u2013 bruker greedy."
         else:
-            los = loes_med_cpsat(ansatte, behov, start, antall_dager, defs, uke_time_norm, laaste=laaste_par, maks_natter=maks_natter_arg, maks_kvelder=maks_kvelder_arg)
+            los = loes_med_cpsat(ansatte, behov, start, antall_dager, defs, uke_time_norm, laaste=laaste_par, maks_natter=maks_natter_arg, maks_kvelder=maks_kvelder_arg, maks_arbeidsdager=maks_arbeidsdager_arg, fri_etter_helg=fri_etter_helg_arg)
             if los is not None:
                 motor_brukt = "cpsat"
                 motor_status = los.status
@@ -121,7 +132,7 @@ def generer_json(
     if motor_brukt == "greedy":
         plan = TurnusGenerator(
             ansatte, behov, start, antall_dager, defs, True, uke_time_norm, rotasjon_arg, laaste_par,
-            maks_natter_arg, maks_kvelder_arg,
+            maks_natter_arg, maks_kvelder_arg, maks_arbeidsdager_arg, fri_etter_helg_arg,
         ).generer()
     global _siste_plan
     _siste_plan = {
@@ -138,12 +149,15 @@ def generer_json(
         "ansatte_kilde": ansatte_kilde,
         "maks_natter": maks_natter_arg,
         "maks_kvelder": maks_kvelder_arg,
+        "maks_arbeidsdager": maks_arbeidsdager_arg,
+        "fri_etter_helg": fri_etter_helg_arg,
     }
     motor_info = {"navn": motor_brukt, "status": motor_status, "tid": motor_tid, "merknad": motor_merknad}
     return _resultat_fra_plan(
         plan, ansatte, behov, bemanning_cfg, start, antall_dager, defs,
         uke_time_norm, rotasjon_arg, ansatte_kilde, motor_info=motor_info,
         laaste_avvist=laaste_avvist, maks_natter=maks_natter_arg, maks_kvelder=maks_kvelder_arg,
+        maks_arbeidsdager=maks_arbeidsdager_arg, fri_etter_helg=fri_etter_helg_arg,
     )
 
 
@@ -211,8 +225,10 @@ def _resultat_fra_plan(
     udekket=None,
     motor_info=None,
     laaste_avvist=None,
-    maks_natter=3,
+    maks_natter=2,
     maks_kvelder=2,
+    maks_arbeidsdager=4,
+    fri_etter_helg=True,
 ):
     if udekket is None:
         udekket = plan.udekket
@@ -306,6 +322,7 @@ def _resultat_fra_plan(
                 "timer": total_timer,
                 "snitt_uke": round(total_timer / (antall_dager / 7), 1),
                 "natt": sum(1 for s in skift_liste if s.type.er_natt),
+                "kveld": sum(1 for s in skift_liste if regler.er_kveld(s.type)),
                 "helg": sum(1 for s in skift_liste if s.dato.weekday() >= 5),
                 "vakter": [
                     {
@@ -331,7 +348,7 @@ def _resultat_fra_plan(
             elif regler.matcher(a.unnga, s.type):
                 pref_totalt += 1
 
-    feil = regler.valider_plan(plan.tildelinger, ansatte, behov, start, antall_dager, defs, True, maks_natter, maks_kvelder)
+    feil = regler.valider_plan(plan.tildelinger, ansatte, behov, start, antall_dager, defs, True, maks_natter, maks_kvelder, maks_arbeidsdager, fri_etter_helg)
     kriterier = regler.turnus_kriterier(plan.tildelinger, ansatte, start, antall_dager, defs)
     tariff_brudd = regler.tariff_sjekk(plan.tildelinger, ansatte, start, antall_dager, uke_time_norm)
 
@@ -444,11 +461,13 @@ def vaktbytte_json(navn_a: str, navn_b: str, dato_iso: str, skift_navn: str) -> 
 
     feil_for = regler.valider_plan(
         ctx["tildelinger"], ctx["ansatte"], ctx["behov"], ctx["start"],
-        ctx["antall_dager"], ctx["defs"], True, ctx.get("maks_natter", 3), ctx.get("maks_kvelder", 2),
+        ctx["antall_dager"], ctx["defs"], True, ctx.get("maks_natter", 2), ctx.get("maks_kvelder", 2),
+        ctx.get("maks_arbeidsdager", 4), ctx.get("fri_etter_helg", True),
     )
     feil_etter = regler.valider_plan(
         nye_tildelinger, ctx["ansatte"], ctx["behov"], ctx["start"],
-        ctx["antall_dager"], ctx["defs"], True, ctx.get("maks_natter", 3), ctx.get("maks_kvelder", 2),
+        ctx["antall_dager"], ctx["defs"], True, ctx.get("maks_natter", 2), ctx.get("maks_kvelder", 2),
+        ctx.get("maks_arbeidsdager", 4), ctx.get("fri_etter_helg", True),
     )
     nye_brudd = [f for f in feil_etter if f not in feil_for]
     if nye_brudd:
@@ -460,7 +479,8 @@ def vaktbytte_json(navn_a: str, navn_b: str, dato_iso: str, skift_navn: str) -> 
         plan, ctx["ansatte"], ctx["behov"], ctx["bemanning"], ctx["start"],
         ctx["antall_dager"], ctx["defs"], ctx["uke_time_norm"],
         ctx["rotasjon_arg"], ctx["ansatte_kilde"], ctx["udekket"],
-        maks_natter=ctx.get("maks_natter", 3), maks_kvelder=ctx.get("maks_kvelder", 2),
+        maks_natter=ctx.get("maks_natter", 2), maks_kvelder=ctx.get("maks_kvelder", 2),
+        maks_arbeidsdager=ctx.get("maks_arbeidsdager", 4), fri_etter_helg=ctx.get("fri_etter_helg", True),
     )
     if skift_b is not None:
         melding = f"{navn_a} og {navn_b} byttet vakter {dato_iso}: {skift_navn} mot {skift_b.type.navn}"
@@ -592,6 +612,8 @@ class Handler(BaseHTTPRequestHandler):
                     _helg_arg(data.get("helg_hver_n")),
                     _maks_natter_arg(data.get("maks_natter")),
                     _maks_kvelder_arg(data.get("maks_kvelder")),
+                    _maks_arbeidsdager_arg(data.get("maks_arbeidsdager")),
+                    bool(data.get("fri_etter_helg", True)),
                 )
             elif sti == "/api/skift":
                 data = json.loads(kropp)

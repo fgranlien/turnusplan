@@ -188,12 +188,21 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
         </select>
       </label>
       <label>Maks netter på rad
-        <select id="maks-natter" title="Hvor mange nattarbeid i strekk som tillates (aml-tak er 4 med avtale). 3 = unngår fire netter på rad.">
-          <option value="2">2</option>
-          <option value="3" selected>3 (unngår 4+ på rad)</option>
+        <select id="maks-natter" title="Hvor mange nattarbeid i strekk som tillates (aml-tak er 4 med avtale). 2 = dagens ordning: unngår tre og fire netter på rad.">
+          <option value="2" selected>2 (dagens ordning)</option>
+          <option value="3">3</option>
           <option value="4">4 (aml-tak)</option>
         </select>
       </label>
+      <label>Maks arbeidsdager på rad
+        <select id="maks-arbeidsdager" title="Hvor mange dager på rad med vakt som tillates. 4 tillater blokker som KKDD (tor–søn), 3 forbyr dem – velg ut fra bemanningen.">
+          <option value="3">3</option>
+          <option value="4" selected>4</option>
+          <option value="5">5</option>
+          <option value="6">6</option>
+        </select>
+      </label>
+      <label class="sjekk"><input type="checkbox" id="fri-etter-helg" checked title="Ingen vakt mandagen etter en jobbet helg – og heller ikke tirsdagen etter en samlet langvaktshelg (lørdag og søndag begge jobbet med 12-timersvakter), slik at man får to sammenhengende fridager."> Fri etter helg</label>
       <label>Helgefrekvens (alle uten eget ønske)
         <select id="helg-frekvens" title="Gjelder alle ansatte som ikke har egen «Helg hver N.»-verdi. Ansatte med egen verdi beholder den.">
           <option value="">Ingen begrensning</option>
@@ -853,6 +862,8 @@ async function generer() {
                             helg_hver_n: document.getElementById('helg-frekvens').value === '' ? null : +document.getElementById('helg-frekvens').value,
                             maks_natter: +document.getElementById('maks-natter').value,
                             maks_kvelder: +document.getElementById('maks-kvelder').value,
+                            maks_arbeidsdager: +document.getElementById('maks-arbeidsdager').value,
+                            fri_etter_helg: document.getElementById('fri-etter-helg').checked,
                             laaste: laasteVakter})});
     const data = await r.json();
     if (!r.ok) throw new Error(data.feil || r.status);
@@ -1000,12 +1011,12 @@ function visGenerert(d) {
   html += visVaktbytte(d);
   html += visMinUkeValg(d);
   const rot = d.rotasjon && d.rotasjon.aktiv;
-  html += '<h3>Oppsummering per ansatt</h3><table><tr><th>Navn</th><th>Yrkesgruppe</th><th>Modaliteter</th><th>Skift</th><th>Timer</th><th>Snitt/uke</th><th>Natt</th>' + (rot ? '<th>Gruppe</th>' : '') + '<th>iCal</th></tr>';
+  html += '<h3>Oppsummering per ansatt</h3><table><tr><th>Navn</th><th>Yrkesgruppe</th><th>Modaliteter</th><th>Skift</th><th>Timer</th><th>Snitt/uke</th><th>Natt</th><th>Kveld</th>' + (rot ? '<th>Gruppe</th>' : '') + '<th>iCal</th></tr>';
   const norm = d.tariff.norm;
   d.ansatte.forEach((a, ai) => {
     const grense = norm * a.prosent / 100;
     const under = a.snitt_uke < grense - 0.5 ? `<span class="under">ⓘ ${(grense - a.snitt_uke).toFixed(1)} t under</span>` : '';
-    html += `<tr><td>${esc(a.navn)}</td><td>${esc(a.yrkesgruppe)}</td><td>${esc(a.modaliteter.join(', '))}</td><td>${a.skift}</td><td>${Math.round(a.timer)}</td><td>${a.snitt_uke}${under}</td><td>${a.natt}</td>${rot ? `<td>${a.rotasjonsgruppe || ''}</td>` : ''}<td><button class="liten" onclick="lastNedIcsPerson(${ai})">↓ .ics</button></td></tr>`;
+    html += `<tr><td>${esc(a.navn)}</td><td>${esc(a.yrkesgruppe)}</td><td>${esc(a.modaliteter.join(', '))}</td><td>${a.skift}</td><td>${Math.round(a.timer)}</td><td>${a.snitt_uke}${under}</td><td>${a.natt}</td><td>${a.kveld || 0}</td>${rot ? `<td>${a.rotasjonsgruppe || ''}</td>` : ''}<td><button class="liten" onclick="lastNedIcsPerson(${ai})">↓ .ics</button></td></tr>`;
   });
   html += '</table>';
   if (d.preferanser.totalt) html += `<p>Preferanser innfridd: ${d.preferanser.innfridd} av ${d.preferanser.totalt}</p>`;
@@ -1035,7 +1046,7 @@ function visAnsattDetalj(idx) {
     <button class="liten lukk" onclick="lukkModal()">Lukk</button>
     <h3>${esc(a.navn)}</h3>
     <p class="laster">${esc(a.yrkesgruppe)} · ${esc(a.modaliteter.join(', '))} · ${a.prosent} % stilling</p>
-    <p>Snitt <b>${a.snitt_uke} t</b>/uke (norm ${grense.toFixed(1)} t) · nattvakter: ${a.natt} · helgevakter: ${a.helg || 0} · totalt ${Math.round(a.timer)} t</p>
+    <p>Snitt <b>${a.snitt_uke} t</b>/uke (norm ${grense.toFixed(1)} t) · nattvakter: ${a.natt} · kveldvakter: ${a.kveld || 0} · helgevakter: ${a.helg || 0} · totalt ${Math.round(a.timer)} t</p>
     ${a.snitt_uke < grense - 0.5 ? `<div class="status ok">Ligger ${(grense - a.snitt_uke).toFixed(1)} t under normen per uke.</div>` : ''}
     <table><tr><th>Dato</th><th>Skift</th><th>Tid</th><th>Timer</th></tr>${rader}</table>
   </div></div>`;
@@ -1057,11 +1068,11 @@ function visSammenligning() {
     const farge = d > 0 ? 'var(--rød)' : d < 0 ? 'var(--grønn)' : 'var(--grå)';
     return `${verdi} <span style="color:${farge};font-size:11px">${d > 0 ? '+' : ''}${d}</span>`;
   };
-  let html = '<h3>Sammenligning med forrige forslag</h3><table><tr><th>Ansatt</th><th>Skift</th><th>Timer</th><th>Snitt/uke</th><th>Natt</th><th>Helg</th></tr>';
+  let html = '<h3>Sammenligning med forrige forslag</h3><table><tr><th>Ansatt</th><th>Skift</th><th>Timer</th><th>Snitt/uke</th><th>Natt</th><th>Kveld</th><th>Helg</th></tr>';
   for (const b of sisteResultat.ansatte) {
     const a = gammel.get(b.navn);
     if (!a) { html += `<tr><td>${esc(b.navn)}</td><td colspan="5">ny i dette forslaget</td></tr>`; continue; }
-    html += `<tr><td>${esc(b.navn)}</td><td>${diff(b.skift, a.skift)}</td><td>${diff(Math.round(b.timer), Math.round(a.timer))}</td><td>${diff(b.snitt_uke, a.snitt_uke)}</td><td>${diff(b.natt, a.natt)}</td><td>${diff(b.helg || 0, a.helg || 0)}</td></tr>`;
+    html += `<tr><td>${esc(b.navn)}</td><td>${diff(b.skift, a.skift)}</td><td>${diff(Math.round(b.timer), Math.round(a.timer))}</td><td>${diff(b.snitt_uke, a.snitt_uke)}</td><td>${diff(b.natt, a.natt)}</td><td>${diff(b.kveld || 0, a.kveld || 0)}</td><td>${diff(b.helg || 0, a.helg || 0)}</td></tr>`;
   }
   el.innerHTML = html + '</table>';
 }
@@ -1111,6 +1122,8 @@ function lagreInnstillinger() {
       helg_frekvens: document.getElementById('helg-frekvens').value,
       maks_natter: document.getElementById('maks-natter').value,
       maks_kvelder: document.getElementById('maks-kvelder').value,
+      maks_arbeidsdager: document.getElementById('maks-arbeidsdager').value,
+      fri_etter_helg: document.getElementById('fri-etter-helg').checked,
     }));
   } catch (e) {}
 }
@@ -1127,6 +1140,8 @@ function hentInnstillinger() {
     if (s.helg_frekvens !== undefined) document.getElementById('helg-frekvens').value = s.helg_frekvens;
     if (s.maks_natter) document.getElementById('maks-natter').value = s.maks_natter;
     if (s.maks_kvelder) document.getElementById('maks-kvelder').value = s.maks_kvelder;
+    if (s.maks_arbeidsdager) document.getElementById('maks-arbeidsdager').value = s.maks_arbeidsdager;
+    if (s.fri_etter_helg !== undefined) document.getElementById('fri-etter-helg').checked = s.fri_etter_helg;
   } catch (e) {}
 }
 

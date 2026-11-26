@@ -12,6 +12,7 @@ MAKS_SKIFTLENGDE_MED_AVTALE = 12.0
 MAKS_UKETIMER_NORMAL = 40.0
 MAKS_NATTER_ONK = 4
 MAKS_KVELDER_ONK = 2
+MAKS_ARBEIDSDAGER_ONK = 7
 UKELANGD = timedelta(days=7)
 
 TARIFF_NORMER = {
@@ -208,6 +209,37 @@ def kveldeserie_lengde(skift_liste: list[Skift], dato: date) -> int:
     return lengde
 
 
+def arbeidsdager_serie(skift_liste: list[Skift], dato: date) -> int:
+    arbeids_dager = {s.dato for s in skift_liste}
+    lengde = 0
+    d = dato - timedelta(days=1)
+    while d in arbeids_dager:
+        lengde += 1
+        d -= timedelta(days=1)
+    return lengde
+
+
+def _helg_for(kandidat_dato: date) -> tuple[date, date]:
+    """Lørdag og søndag i helgen like før dato (gjelder mandag/tirsdag)."""
+    if kandidat_dato.weekday() == 0:
+        return kandidat_dato - timedelta(days=2), kandidat_dato - timedelta(days=1)
+    return kandidat_dato - timedelta(days=3), kandidat_dato - timedelta(days=2)
+
+
+def fri_etter_helg_brudd(eksisterende: list[Skift], kandidat: Skift) -> bool:
+    if kandidat.dato.weekday() not in (0, 1):
+        return False
+    lordag, sondag = _helg_for(kandidat.dato)
+    dager = {s.dato for s in eksisterende}
+    if kandidat.dato.weekday() == 0:
+        return lordag in dager or sondag in dager
+    helg = [s for s in eksisterende if s.dato in (lordag, sondag)]
+    return (
+        {s.dato for s in helg} == {lordag, sondag}
+        and any(_timer(s) > MAKS_TIMER_PER_DOGN_UTVIDET for s in helg)
+    )
+
+
 def kandidat_er_lovlig(
     ansatt: Ansatt,
     eksisterende: list[Skift],
@@ -215,6 +247,8 @@ def kandidat_er_lovlig(
     langvakt_avtale: bool = True,
     maks_natter: int = MAKS_NATTER_ONK,
     maks_kvelder: int = MAKS_KVELDER_ONK,
+    maks_arbeidsdager: int = MAKS_ARBEIDSDAGER_ONK,
+    fri_etter_helg: bool = False,
 ) -> bool:
     if kandidat.dato in ansatt.utilgjengelige_dager:
         return False
@@ -234,6 +268,10 @@ def kandidat_er_lovlig(
         return False
     if er_kveld(kandidat.type) and kveldeserie_lengde(eksisterende, kandidat.dato) >= maks_kvelder:
         return False
+    if maks_arbeidsdager < 7 and arbeidsdager_serie(eksisterende, kandidat.dato) >= maks_arbeidsdager:
+        return False
+    if fri_etter_helg and fri_etter_helg_brudd(eksisterende, kandidat):
+        return False
     uke_start = kandidat.dato - timedelta(days=kandidat.dato.weekday())
     plan_uke = eksisterende + [kandidat]
     for uke in (uke_start - UKELANGD, uke_start, uke_start + UKELANGD):
@@ -249,6 +287,8 @@ def valider_vakter(
     langvakt_avtale: bool = True,
     maks_natter: int = MAKS_NATTER_ONK,
     maks_kvelder: int = MAKS_KVELDER_ONK,
+    maks_arbeidsdager: int = MAKS_ARBEIDSDAGER_ONK,
+    fri_etter_helg: bool = False,
 ) -> list[str]:
     feil: list[str] = []
     sortert = sorted(vakter, key=lambda v: v.start)
@@ -311,6 +351,31 @@ def valider_vakter(
             feil.append(f"Kveldeserie: {navn} har {lengde} kveldsvakter i strekk (maks {maks_kvelder})")
         forrige = d
 
+    arbeids_dager = sorted({v.start.date() for v in sortert})
+    lengde = 0
+    forrige = None
+    for d in arbeids_dager:
+        lengde = lengde + 1 if forrige is not None and (d - forrige).days == 1 else 1
+        if lengde > maks_arbeidsdager:
+            feil.append(f"Arbeidsdager: {navn} har {lengde} arbeidsdager i strekk (maks {maks_arbeidsdager})")
+        forrige = d
+
+    if fri_etter_helg:
+        dager = set(arbeids_dager)
+        for d in arbeids_dager:
+            if d.weekday() == 0 and (d - timedelta(days=1) in dager or d - timedelta(days=2) in dager):
+                feil.append(f"Fri etter helg: {navn} har vakt mandagen etter en jobbet helg ({d:%d.%m})")
+            elif d.weekday() == 1:
+                lordag, sondag = d - timedelta(days=3), d - timedelta(days=2)
+                helg = [v for v in sortert if v.start.date() in (lordag, sondag)]
+                if (
+                    {v.start.date() for v in helg} == {lordag, sondag}
+                    and any(v.varighet.total_seconds() / 3600 > MAKS_TIMER_PER_DOGN_UTVIDET for v in helg)
+                ):
+                    feil.append(
+                        f"Fri etter helg: {navn} har vakt tirsdagen etter en samlet langvaktshelg ({d:%d.%m}) – minst to fridager kreves"
+                    )
+
     dogn_grense = MAKS_SKIFTLENGDE_MED_AVTALE if langvakt_avtale else MAKS_TIMER_PER_DOGN
     timer_per_dogn: dict[date, float] = {}
     for v in sortert:
@@ -351,6 +416,8 @@ def valider_plan(
     langvakt_avtale: bool = True,
     maks_natter: int = MAKS_NATTER_ONK,
     maks_kvelder: int = MAKS_KVELDER_ONK,
+    maks_arbeidsdager: int = MAKS_ARBEIDSDAGER_ONK,
+    fri_etter_helg: bool = False,
 ) -> list[str]:
     feil: list[str] = []
     ansatt_med_id = {a.id: a for a in ansatte}
@@ -455,6 +522,31 @@ def valider_plan(
             if lengde > maks_kvelder:
                 feil.append(f"Kveldeserie: {ansatt.navn} har {lengde} kveldsvakter i strekk (maks {maks_kvelder})")
             forrige = d
+
+        arbeids_dager = sorted(s.dato for s in sortert)
+        lengde = 0
+        forrige = None
+        for d in arbeids_dager:
+            lengde = lengde + 1 if forrige is not None and (d - forrige).days == 1 else 1
+            if lengde > maks_arbeidsdager:
+                feil.append(f"Arbeidsdager: {ansatt.navn} har {lengde} arbeidsdager i strekk (maks {maks_arbeidsdager})")
+            forrige = d
+
+        if fri_etter_helg:
+            dager = set(arbeids_dager)
+            for s in sortert:
+                if s.dato.weekday() == 0 and (s.dato - timedelta(days=1) in dager or s.dato - timedelta(days=2) in dager):
+                    feil.append(f"Fri etter helg: {ansatt.navn} har vakt mandagen etter en jobbet helg ({s.dato:%d.%m})")
+                elif s.dato.weekday() == 1:
+                    lordag, sondag = s.dato - timedelta(days=3), s.dato - timedelta(days=2)
+                    helg = [x for x in sortert if x.dato in (lordag, sondag)]
+                    if (
+                        {x.dato for x in helg} == {lordag, sondag}
+                        and any(_timer(x) > MAKS_TIMER_PER_DOGN_UTVIDET for x in helg)
+                    ):
+                        feil.append(
+                            f"Fri etter helg: {ansatt.navn} har vakt tirsdagen etter en samlet langvaktshelg ({s.dato:%d.%m}) – minst to fridager kreves"
+                        )
 
         dogn_grense = MAKS_SKIFTLENGDE_MED_AVTALE if langvakt_avtale else MAKS_TIMER_PER_DOGN
         timer_per_dogn: dict[date, float] = {}

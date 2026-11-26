@@ -15,6 +15,8 @@ RETTFERDIGHET_VEKT = 2.0
 NATT_BALANSE_VEKT = 0.5
 SAMMENHENGENDE_STRAFF = 0.3
 SAMLET_HELG_BONUS = 1.5
+VARIASJON_HELG_BONUS = 1.0
+KKDD_STRAFF = 1.5
 YRKESGRUPPER = {"fagradiograf", "radiograf"}
 FAGRA_MODALITET_STRAFF = 1.5
 
@@ -40,6 +42,8 @@ class TurnusGenerator:
         laaste: list[tuple[str, Skift]] | None = None,
         maks_natter: int = 4,
         maks_kvelder: int = 2,
+        maks_arbeidsdager: int = 7,
+        fri_etter_helg: bool = False,
     ):
         self.ansatte = ansatte
         self.behov = behov
@@ -51,6 +55,8 @@ class TurnusGenerator:
         self.rotasjon = rotasjon
         self.maks_natter = max(1, int(maks_natter))
         self.maks_kvelder = max(1, int(maks_kvelder))
+        self.maks_arbeidsdager = max(1, int(maks_arbeidsdager))
+        self.fri_etter_helg = bool(fri_etter_helg)
         if rotasjon is not None:
             syklus, grupper = rotasjon
             self._grupper = {
@@ -97,7 +103,7 @@ class TurnusGenerator:
                 f"L\u00e5st vakt avvist: {ansatt.navn} er utilgjengelig {skift.dato:%d.%m}"
             )
             return
-        if not regler.kandidat_er_lovlig(ansatt, self._plan[ansatt.id], skift, self.langvakt_avtale, self.maks_natter, self.maks_kvelder):
+        if not regler.kandidat_er_lovlig(ansatt, self._plan[ansatt.id], skift, self.langvakt_avtale, self.maks_natter, self.maks_kvelder, self.maks_arbeidsdager, self.fri_etter_helg):
             self._laaste_feilet.append(
                 f"L\u00e5st vakt avvist: {ansatt.navn} kan ikke ha {skift.type.navn} {skift.dato:%d.%m} "
                 "innenfor aml-reglene (d\u00f8gnhvile, uketimer, ukeshvile, kveld- eller natteserie)"
@@ -110,7 +116,7 @@ class TurnusGenerator:
             a
             for a in self.ansatte
             if krav.kompetanse in a.kompetanse
-            and regler.kandidat_er_lovlig(a, self._plan[a.id], skift, self.langvakt_avtale, self.maks_natter, self.maks_kvelder)
+            and regler.kandidat_er_lovlig(a, self._plan[a.id], skift, self.langvakt_avtale, self.maks_natter, self.maks_kvelder, self.maks_arbeidsdager, self.fri_etter_helg)
         ]
         if not kandidater:
             self._udekket.append((skift, krav))
@@ -162,6 +168,15 @@ class TurnusGenerator:
             s += SAMLET_HELG_BONUS if helg_forrige else -SAMMENHENGENDE_STRAFF
         if neste is not None and not helg_neste:
             s -= SAMMENHENGENDE_STRAFF
+        if skift.dato.weekday() == 6:
+            torsdag = self._skift_paa_dag(ansatt.id, skift.dato - timedelta(days=3))
+            fredag = self._skift_paa_dag(ansatt.id, skift.dato - timedelta(days=2))
+            if forrige is not None and torsdag is not None and fredag is not None:
+                s -= KKDD_STRAFF
+            if forrige is not None and regler.er_kveld(forrige.type) != regler.er_kveld(skift.type):
+                s += VARIASJON_HELG_BONUS
+            elif forrige is not None:
+                s -= VARIASJON_HELG_BONUS / 2
         return s
 
     @staticmethod

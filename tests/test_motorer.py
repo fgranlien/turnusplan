@@ -486,3 +486,100 @@ class KvelderTest(unittest.TestCase):
         tredje = Skift(START + timedelta(days=2), KVELD)
         self.assertFalse(regler.kandidat_er_lovlig(a, eksisterende, tredje, True, 4, 2))
         self.assertTrue(regler.kandidat_er_lovlig(a, eksisterende, tredje, True, 4, 3))
+
+
+class HelgReglerTest(unittest.TestCase):
+    def test_valider_plan_maks_arbeidsdager(self):
+        a = radiograf("Firfan", {"R\u00f8ntgen"})
+        plan = {a.id: [Skift(START + timedelta(days=d), DAG) for d in range(4)]}
+        feil3 = regler.valider_plan(plan, [a], {}, START, 4, [DAG], True, maks_arbeidsdager=3)
+        feil4 = regler.valider_plan(plan, [a], {}, START, 4, [DAG], True, maks_arbeidsdager=4)
+        self.assertTrue(any("Arbeidsdager" in f for f in feil3), feil3)
+        self.assertFalse(any("Arbeidsdager" in f for f in feil4), feil4)
+
+    def test_valider_plan_fri_mandag(self):
+        a = radiograf("Helgfan", {"R\u00f8ntgen"})
+        lordag = START + timedelta(days=5)
+        plan = {
+            a.id: [
+                Skift(lordag, DAG),
+                Skift(lordag + timedelta(days=1), DAG),
+                Skift(lordag + timedelta(days=2), DAG),
+            ]
+        }
+        feil = regler.valider_plan(plan, [a], {}, START, 8, [DAG], True, fri_etter_helg=True)
+        self.assertTrue(any("Fri etter helg" in f for f in feil), feil)
+        feil_av = regler.valider_plan(plan, [a], {}, START, 8, [DAG], True, fri_etter_helg=False)
+        self.assertFalse(any("Fri etter helg" in f for f in feil_av), feil_av)
+
+    def test_tirsdag_etter_langvaktshelg(self):
+        a = radiograf("Langvaktfan", {"R\u00f8ntgen"})
+        lordag = START + timedelta(days=5)
+        tirsdag = lordag + timedelta(days=3)
+        plan = {
+            a.id: [
+                Skift(lordag, DAG12),
+                Skift(lordag + timedelta(days=1), DAG12),
+                Skift(tirsdag, DAG12),
+            ]
+        }
+        feil = regler.valider_plan(plan, [a], {}, START, 10, [DAG12], True, fri_etter_helg=True)
+        self.assertTrue(any("tirsdagen" in f for f in feil), feil)
+        feil_av = regler.valider_plan(plan, [a], {}, START, 10, [DAG12], True, fri_etter_helg=False)
+        self.assertFalse(any("Fri etter helg" in f for f in feil_av), feil_av)
+
+    def test_kandidat_fri_mandag(self):
+        a = radiograf("Helgfan", {"R\u00f8ntgen"})
+        lordag = START + timedelta(days=5)
+        eksisterende = [Skift(lordag, KVELD), Skift(lordag + timedelta(days=1), DAG)]
+        mandag = Skift(lordag + timedelta(days=2), DAG)
+        self.assertFalse(regler.kandidat_er_lovlig(a, eksisterende, mandag, True, 4, 2, 7, True))
+        self.assertTrue(regler.kandidat_er_lovlig(a, eksisterende, mandag, True, 4, 2, 7, False))
+
+    @staticmethod
+    def lengste_arbeidsserie(tildelinger, ansatte):
+        lengst = 0
+        for a in ansatte:
+            dager = sorted(s.dato for s in tildelinger[a.id])
+            lengde = 0
+            forrige = None
+            for d in dager:
+                lengde = lengde + 1 if forrige is not None and (d - forrige).days == 1 else 1
+                lengst = max(lengst, lengde)
+                forrige = d
+        return lengst
+
+    def helg_scenario(self):
+        ansatte = ansatte_12t(9)
+        bemanning = {
+            "DAG": {"R\u00f8ntgen": {"hverdag": 1, "helg": 1}},
+            "KVELD": {"R\u00f8ntgen": {"hverdag": 1, "helg": 1}},
+            "NATT": {"R\u00f8ntgen": {"hverdag": 1, "helg": 1}},
+        }
+        return ansatte, bygg_behov(bemanning, [DAG, KVELD, NATT]), [DAG, KVELD, NATT]
+
+    def sjekk_fri_etter_helg(self, tildelinger, ansatte):
+        for a in ansatte:
+            dager = {s.dato for s in tildelinger[a.id]}
+            for d in dager:
+                if d.weekday() == 0:
+                    self.assertNotIn(d - timedelta(days=1), dager, f"{a.navn} jobbet s\u00f8ndag og mandag {d}")
+                    self.assertNotIn(d - timedelta(days=2), dager, f"{a.navn} jobbet l\u00f8rdag og mandag {d}")
+
+    def test_maks_4_arbeidsdager_greedy(self):
+        ansatte, behov, defs = self.helg_scenario()
+        plan = TurnusGenerator(ansatte, behov, START, 28, defs, maks_arbeidsdager=4, fri_etter_helg=True).generer()
+        self.assertEqual(plan.udekket, [])
+        self.assertLessEqual(self.lengste_arbeidsserie(plan.tildelinger, ansatte), 4)
+        self.sjekk_fri_etter_helg(plan.tildelinger, ansatte)
+
+    @unittest.skipUnless(cpsat_generator.tilgjengelig(), "ortools er ikke installert")
+    def test_maks_4_arbeidsdager_cpsat(self):
+        ansatte, behov, defs = self.helg_scenario()
+        los = cpsat_generator.loes_med_cpsat(
+            ansatte, behov, START, 28, defs, tidsbegrensning=25.0,
+            maks_arbeidsdager=4, fri_etter_helg=True,
+        )
+        self.assertIsNotNone(los)
+        self.assertLessEqual(self.lengste_arbeidsserie(los.tildelinger, ansatte), 4)
+        self.sjekk_fri_etter_helg(los.tildelinger, ansatte)

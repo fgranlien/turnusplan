@@ -3,6 +3,26 @@
 Versjonsnummerering: **heltall** (2.0 → 3.0) for større omstruktureringer,
 **desimal** (2.3 → 2.4) for mindre endringer og forbedringer.
 
+## 2.26 – Regler fra ansattes tilbakemeldinger: fri etter helg, maks arbeidsdager, helgevariasjon
+
+- **Fri etter helg (ny valgbar regel, på som standard):** ingen vakt mandagen
+  etter en jobbet helg – og heller ikke tirsdagen etter en samlet
+  langvaktshelg (lørdag og søndag begge jobbet med 12-timersvakter), slik at
+  man får to sammenhengende fridager for restitusjon. Kan slås av i GUI-et
+  (`Fri etter helg`) eller CLI (`--ingen-fri-etter-helg`)
+- **Nytt valg «Maks arbeidsdager på rad» (standard 4):** grense for hvor mange
+  dager på rad man kan ha vakt. 4 tillater fortsatt blokker som KKDD
+  (tor–søn), 3 forbyr dem – velg ut fra bemanningen. Håndheves hardt i
+  greedy, CP-SAT, vaktbytte og validering
+- **Variasjon i helgene (mjuk preferanse i begge motorer):** bonus når
+  lørdag og søndag har ulik skifttype (dag/kveld), straff for KKDD-mønsteret
+  (torsdag–søndag 4 dager på rad)
+- **Maks netter på rad: standard endret til 2** – ansatte vil beholde dagens
+  ordning med maks to sammenhengende nattevakter
+- **Kveldteller per ansatt** ved siden av natttelleren i oppsummeringen,
+  detaljvisningen og sammenligningen – gjør kveldsbelastning synlig
+- 6 nye tester (40 totalt)
+
 ## 2.25 – Maks kvelder og netter på rad blir valgbart
 
 - **Nytt valg «Maks kvelder på rad» i Generer-fanen:** tre og fire kveldsvakter

@@ -66,8 +66,10 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765, help="Port for GUI-et (standard 8765)")
     parser.add_argument("--valider-fil", metavar="FIL.ICS", help="Valider en eksisterende turnus i iCal-format i stedet for å generere")
     parser.add_argument("--stillingsprosent", type=float, default=100.0, help="Stillingsprosent for validering (standard 100)")
-    parser.add_argument("--maks-natter", type=int, default=3, choices=[1, 2, 3, 4], help="Maks nattarbeid i strekk (standard 3, unngår fire på rad; aml-tak 4)")
+    parser.add_argument("--maks-natter", type=int, default=2, choices=[1, 2, 3, 4], help="Maks nattarbeid i strekk (standard 2, som dagens ordning; aml-tak 4)")
     parser.add_argument("--maks-kvelder", type=int, default=2, choices=[1, 2, 3, 4], help="Maks kveldsvakter i strekk (standard 2, unngår tre og fire på rad)")
+    parser.add_argument("--maks-arbeidsdager", type=int, default=4, choices=[3, 4, 5, 6], help="Maks arbeidsdager i strekk (standard 4)")
+    parser.add_argument("--ingen-fri-etter-helg", action="store_true", help="Ikke krev fri mandag etter jobbet helg (og tirsdag etter samlet langvaktshelg)")
     args = parser.parse_args()
 
     if args.gui:
@@ -89,7 +91,7 @@ def main() -> None:
     behov = bygg_behov(bemanning, skift_defs)
     ansatte = bygg_ansatte(behov, skift_defs)
 
-    plan = TurnusGenerator(ansatte, behov, start, antall_dager, skift_defs, langvakt_avtale, maks_natter=args.maks_natter, maks_kvelder=args.maks_kvelder).generer()
+    plan = TurnusGenerator(ansatte, behov, start, antall_dager, skift_defs, langvakt_avtale, maks_natter=args.maks_natter, maks_kvelder=args.maks_kvelder, maks_arbeidsdager=args.maks_arbeidsdager, fri_etter_helg=not args.ingen_fri_etter_helg).generer()
     ansatt_med_id = {a.id: a for a in ansatte}
 
     slutt = start + timedelta(days=antall_dager - 1)
@@ -152,7 +154,7 @@ def main() -> None:
         for skift, krav in plan.udekket:
             print(f"  {skift.etikett} {skift.dato:%d.%m}: mangler {krav.antall} '{krav.kompetanse}'")
 
-    feil = regler.valider_plan(plan.tildelinger, ansatte, behov, start, antall_dager, skift_defs, langvakt_avtale, args.maks_natter, args.maks_kvelder)
+    feil = regler.valider_plan(plan.tildelinger, ansatte, behov, start, antall_dager, skift_defs, langvakt_avtale, args.maks_natter, args.maks_kvelder, args.maks_arbeidsdager, not args.ingen_fri_etter_helg)
     print("\n" + "=" * 78)
     print("VALIDERING MOT ARBEIDSMILJØLOVEN KAP. 10")
     print("=" * 78)
@@ -161,8 +163,8 @@ def main() -> None:
             print(f"  ✗ {feil_melding}")
     else:
         print("  ✓ Ingen brudd: døgnhvile (11 t), ukeshvile (35 t), uketimer (40 t),")
-        print(f"    skiftlengde, kveldeserier (maks {args.maks_kvelder}), natteserier (maks {args.maks_natter})")
-        print("    og dekning av kompetansebehov er oppfylt.")
+        print(f"    skiftlengde, kveldeserier (maks {args.maks_kvelder}), natteserier (maks {args.maks_natter}),")
+        print(f"    arbeidsdager på rad (maks {args.maks_arbeidsdager}), fri etter helg og dekning av kompetansebehov er oppfylt.")
 
 
 if __name__ == "__main__":

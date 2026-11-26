@@ -10,6 +10,8 @@ PREF_BONUS = 2.0
 UNNGA_STRAFF = 3.0
 FAGRA_MODALITET_STRAFF = 1.5
 SAMLET_HELG_STRAFF = 1.5
+KKDD_STRAFF = 2.0
+VARIASJON_HELG_STRAFF = 0.5
 AVVIK_VEKT = 0.1
 NATT_BALANSE_VEKT = 0.2
 SLAKK_STRAFF = 1000.0
@@ -52,6 +54,8 @@ def loes_med_cpsat(
     laaste: list[tuple[str, Skift]] | None = None,
     maks_natter: int = 4,
     maks_kvelder: int = 2,
+    maks_arbeidsdager: int = 7,
+    fri_etter_helg: bool = False,
 ) -> Losning | None:
     try:
         from ortools.sat.python import cp_model
@@ -196,7 +200,11 @@ def loes_med_cpsat(
             model.Add(sum(zs) >= 1)
 
     for a in ansatte:
-        for grense, er_type in ((maks_natter, lambda sd: sd.er_natt), (maks_kvelder, regler.er_kveld)):
+        for grense, er_type in (
+            (maks_natter, lambda sd: sd.er_natt),
+            (maks_kvelder, regler.er_kveld),
+            (maks_arbeidsdager, lambda sd: True),
+        ):
             for i in range(antall_dager - grense):
                 vindu = []
                 for j in range(i, i + grense + 1):
@@ -292,6 +300,76 @@ def loes_med_cpsat(
             model.Add(begge <= sum(lordag_vars))
             model.Add(begge <= sum(sondag_vars))
             obj.append(int(SAMLET_HELG_STRAFF * 10) * (sum(lordag_vars) + sum(sondag_vars) - 2 * begge))
+            kategorier = []
+            for sd in skift_defs:
+                if (a.id, lordag, sd.navn) not in x or (a.id, sondag, sd.navn) not in x:
+                    continue
+                if regler.er_kveld(sd):
+                    kategorier.append(("kveld", x[a.id, lordag, sd.navn], x[a.id, sondag, sd.navn]))
+                elif not sd.er_natt:
+                    kategorier.append(("dag", x[a.id, lordag, sd.navn], x[a.id, sondag, sd.navn]))
+            for kat_navn, lor_v, son_v in kategorier:
+                lor_b = model.NewBoolVar(f"kat_lor_{kat_navn}_{a.id}_{u}")
+                son_b = model.NewBoolVar(f"kat_son_{kat_navn}_{a.id}_{u}")
+                model.Add(lor_v <= lor_b)
+                model.Add(son_v <= son_b)
+                begge_kat = model.NewBoolVar(f"kat_begge_{kat_navn}_{a.id}_{u}")
+                model.Add(begge_kat >= lor_b + son_b - 1)
+                model.Add(begge_kat <= lor_b)
+                model.Add(begge_kat <= son_b)
+                obj.append(int(VARIASJON_HELG_STRAFF * 10) * begge_kat)
+
+    if fri_etter_helg:
+        for a in ansatte:
+            arb = {}
+            lv = {}
+            for d in datoer:
+                vars_d = [x[a.id, d, sd.navn] for sd in skift_defs if (a.id, d, sd.navn) in x]
+                if not vars_d:
+                    continue
+                model.Add(sum(vars_d) <= 1)
+                b = model.NewBoolVar(f"arb_{a.id}_{d.isoformat()}")
+                model.Add(b == sum(vars_d))
+                arb[d] = b
+                lange = [
+                    x[a.id, d, sd.navn]
+                    for sd in skift_defs
+                    if (a.id, d, sd.navn) in x
+                    and sd.varighet.total_seconds() / 3600 > regler.MAKS_TIMER_PER_DOGN_UTVIDET
+                ]
+                if lange:
+                    lvb = model.NewBoolVar(f"lv_{a.id}_{d.isoformat()}")
+                    model.Add(sum(lange) <= lvb)
+                    lv[d] = lvb
+            for d in datoer:
+                if d.weekday() == 0:
+                    if d in arb and (d - timedelta(days=2)) in arb:
+                        model.Add(arb[d] + arb[d - timedelta(days=2)] <= 1)
+                    if d in arb and (d - timedelta(days=1)) in arb:
+                        model.Add(arb[d] + arb[d - timedelta(days=1)] <= 1)
+                elif d.weekday() == 1:
+                    if d in arb and (d - timedelta(days=3)) in lv and (d - timedelta(days=2)) in lv:
+                        band = model.NewBoolVar(f"lvbegge_{a.id}_{d.isoformat()}")
+                        model.Add(band >= lv[d - timedelta(days=3)] + lv[d - timedelta(days=2)] - 1)
+                        model.Add(band <= lv[d - timedelta(days=3)])
+                        model.Add(band <= lv[d - timedelta(days=2)])
+                        model.Add(arb[d] + band <= 1)
+
+    for a in ansatte:
+        for i, d in enumerate(datoer):
+            if d.weekday() != 4 or i + 3 >= antall_dager:
+                continue
+            vindu = [
+                x[a.id, datoer[j], sd.navn]
+                for j in range(i, i + 4)
+                for sd in skift_defs
+                if (a.id, datoer[j], sd.navn) in x
+            ]
+            if len(vindu) < 4:
+                continue
+            b4 = model.NewBoolVar(f"kkdd_{a.id}_{d.isoformat()}")
+            model.Add(b4 >= sum(vindu) - 3)
+            obj.append(int(KKDD_STRAFF * 10) * b4)
 
     natt_vars_liste = []
     for a in ansatte:
