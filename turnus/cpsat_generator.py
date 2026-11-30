@@ -7,6 +7,7 @@ from . import regler
 from .modeller import Ansatt, Krav, Skift, SkiftDef
 
 PREF_BONUS = 2.0
+BEVAR_BONUS = 5.0
 UNNGA_STRAFF = 3.0
 FAGRA_MODALITET_STRAFF = 1.5
 SAMLET_HELG_STRAFF = 1.5
@@ -56,6 +57,7 @@ def loes_med_cpsat(
     maks_kvelder: int = 2,
     maks_arbeidsdager: int = 7,
     fri_etter_helg: bool = False,
+    bevar: list[tuple[str, Skift]] | None = None,
 ) -> Losning | None:
     try:
         from ortools.sat.python import cp_model
@@ -67,6 +69,7 @@ def loes_med_cpsat(
     kategori = {d: ("helg" if d.weekday() >= 5 else "hverdag") for d in datoer}
     combos = [(d, sd) for d in datoer for sd in skift_defs if kategori[d] in sd.dager]
     defs_med_navn = {sd.navn: sd for sd in skift_defs}
+    bevar_set = {(a, s.dato, s.type.navn) for a, s in (bevar or [])}
 
     model = cp_model.CpModel()
 
@@ -285,6 +288,8 @@ def loes_med_cpsat(
                 obj.append(-int(PREF_BONUS * 10) * v)
             if regler.matcher(a.unnga, sd):
                 obj.append(int(UNNGA_STRAFF * 10) * v)
+            if (a.id, d, sd.navn) in bevar_set:
+                obj.append(-int(BEVAR_BONUS * 10) * v)
 
     for a in ansatte:
         for u in range(antall_uker):

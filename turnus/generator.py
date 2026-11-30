@@ -10,6 +10,7 @@ ROTASJON_BONUS = {8: 0.5, 12: 0.3}
 BAKLENGS_STRAFF = {16: 1.0, 20: 1.0}
 
 PREF_BONUS = 2.0
+BEVAR_BONUS = 5.0
 UNNGA_STRAFF = 3.0
 RETTFERDIGHET_VEKT = 2.0
 NATT_BALANSE_VEKT = 0.5
@@ -44,6 +45,7 @@ class TurnusGenerator:
         maks_kvelder: int = 2,
         maks_arbeidsdager: int = 7,
         fri_etter_helg: bool = False,
+        bevar: list[tuple[str, Skift]] | None = None,
     ):
         self.ansatte = ansatte
         self.behov = behov
@@ -66,6 +68,7 @@ class TurnusGenerator:
         else:
             self._grupper = {}
         self._laaste = laaste or []
+        self._bevar = {(a, s.dato, s.type.navn) for a, s in (bevar or [])}
         self._plan: dict[str, list[Skift]] = {a.id: [] for a in ansatte}
         self._udekket: list[tuple[Skift, Krav]] = []
         self._laaste_feilet: list[str] = []
@@ -148,6 +151,8 @@ class TurnusGenerator:
         s = 0.0
         if krav.kompetanse not in YRKESGRUPPER and "fagradiograf" in ansatt.kompetanse:
             s -= FAGRA_MODALITET_STRAFF
+        if (ansatt.id, skift.dato, skift.type.navn) in self._bevar:
+            s += BEVAR_BONUS
         foretrekker, unnga = self._preferanser(ansatt, skift.dato)
         if self._matcher(foretrekker, skift):
             s += PREF_BONUS

@@ -126,7 +126,7 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
   header, .tabbar, button, .vaktbytte-boks, .minuke-velg { display: none !important; }
   main { max-width: none; padding: 0; }
   .card { border: 0; border-radius: 0; padding: 0; margin: 0 0 14px; background: #fff; box-shadow: none; }
-  #tab-generer, #tab-ansatte, #tab-valider, #turnus-tom { display: none !important; }
+  #tab-generer, #tab-ansatte, #tab-valider, #tab-hvaom, #turnus-tom, #arkiv-kort { display: none !important; }
   #tab-turnus { display: block !important; }
   .rull { overflow: visible; }
   table.matrix { font-size: 9px; }
@@ -154,6 +154,7 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
     <button class="tab" id="tabknapp-turnus" onclick="visTab('turnus')">Turnus</button>
     <button class="tab" id="tabknapp-ansatte" onclick="visTab('ansatte')">Ansatte</button>
     <button class="tab" id="tabknapp-valider" onclick="visTab('valider')">Valider iCal</button>
+    <button class="tab" id="tabknapp-hvaom" onclick="visTab('hvaom')">Hva om</button>
   </div>
   <div id="tab-generer">
   <section class="card">
@@ -270,6 +271,23 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
   </section>
   <section class="card">
     <details class="avansert">
+      <summary>Bygg på dagens ordning (iCal, valgfritt)</summary>
+      <div class="rad" style="margin-top:12px">
+        <label style="flex:1;min-width:260px">iCal med dagens turnus
+          <div class="dropzone" id="bevar-drop" onclick="document.getElementById('bevarfil').click()">
+            Dra .ics-filen hit, eller klikk for å velge <b id="bevar-filnavn"></b>
+            <input type="file" id="bevarfil" accept=".ics,text/calendar" style="display:none">
+          </div>
+        </label>
+        <label>Gjelder <select id="bevar-navn"></select></label>
+        <button class="liten" onclick="leggTilBevar()">Legg til ordning</button>
+      </div>
+      <div id="bevar-liste"></div>
+      <p class="laster">Vaktene fra iCal-filen får høy vekt i genereringen, slik at forslaget ligner mest mulig på dagens ordning – bare vakter som bryter aml-reglene eller bemanningsbehovet endres. Møter kortere enn 3 timer og vakter utenfor perioden hoppes over.</p>
+    </details>
+  </section>
+  <section class="card">
+    <details class="avansert">
       <summary><span class="steg">4</span> Låste vakter (valgfritt)</summary>
       <div class="rad" style="margin-top:12px">
         <label>Ansatt <select id="laas-navn"></select></label>
@@ -291,6 +309,23 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
     <button onclick="visTab('generer')">Gå til Generer</button>
   </div>
   <div id="resultat"></div>
+  <section class="card" id="arkiv-kort">
+    <h2>Planarkiv</h2>
+    <div class="rad">
+      <label>Navn <input type="text" id="arkiv-navn" placeholder="f.eks. Forslag A" style="width:160px"></label>
+      <button class="liten" onclick="lagrePlan()">Lagre siste forslag</button>
+      <button class="liten" onclick="hentPlaner()">Oppdater liste</button>
+    </div>
+    <div id="arkiv-status"></div>
+    <div id="arkiv-liste"></div>
+    <div class="rad" style="margin-top:14px">
+      <label>Forslag A <select id="arkiv-sammenlign-a"></select></label>
+      <label>Forslag B <select id="arkiv-sammenlign-b"></select></label>
+      <button class="liten" onclick="sammenlignPlaner()">Sammenlign</button>
+    </div>
+    <div id="arkiv-sammenligning"></div>
+    <p class="laster">Lagrede forslag lagres i planer/-mappen på din maskin. Sammenligningen viser forskjellen per ansatt mellom to forslag (B sett fra A).</p>
+  </section>
   </div>
   <div id="tab-ansatte" class="skjult">
   <section class="card">
@@ -318,6 +353,23 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
       <summary>Tips om feltene</summary>
       <p class="laster">I Fravær-feltet kan du angi enkelt datoer eller intervaller (f.eks. «2025-07-01 til 2025-07-14»), atskilt med komma. Radiografer må ha minst én modalitet. Fagradiografer er knyttet til én hovedmodalitet, og kan i tillegg dekte fagradiograf-plassene. I 12-t/uke-feltet angir du hvor mange 12-timersvakter den ansatte ønsker per uke: tom = ingen begrensning, 0 = ønsker ikke 12-timersvakter. I Helg hver N.-feltet angir du helgrullering: tom = ingen begrensning, 3 = hver tredje helg, 4 = hver fjerde helg, 0 = aldri helgvakt. I Skift-feltet angir du hvilke skift den ansatte KUN kan jobbe (kommaseparerte skiftnavn, f.eks. «DAG, KVELD») – tom = alle skift. Bruk dette til å kombinere grupper med ulik turnus, f.eks. én gruppe uten natt og én gruppe med bare 12-timersvakter. Ansatte med samme frekvens fordeles automatisk på ulike helger så jevnt som mulig. Lagret listen brukes av generatoren i stedet for demopoolen.</p>
     </details>
+  </section>
+  </div>
+  <div id="tab-hvaom" class="skjult">
+  <section class="card">
+    <h2>Hva om – bemanningsanalyse</h2>
+    <p class="laster">Simuler ulik bemanning mot samme dekningsbehov: endre antall, yrkesgruppe og stillingsprosent, og se udekket behov og belastning per person. <b>Simuleringen lagres ikke</b> og berører ikke den lagrede ansattlisten.</p>
+    <div class="rad">
+      <button class="liten" onclick="simFraNaa()">Start fra nåværende ansattliste</button>
+      <button class="liten" onclick="simLeggTil('radiograf')">+ Radiograf</button>
+      <button class="liten" onclick="simLeggTil('fagradiograf')">+ Fagradiograf</button>
+    </div>
+    <div id="sim-tabell"></div>
+    <div class="rad" style="margin-top:10px">
+      <button id="sim-knapp" onclick="simuler()">Kjør simulering</button>
+      <span class="laster">Bruker periode, skift, bemanning og belastningsgrenser fra Generer-fanen.</span>
+    </div>
+    <div id="sim-status"></div>
   </section>
   </div>
   <div id="tab-valider" class="skjult">
@@ -482,7 +534,7 @@ async function lastSkift() {
 }
 
 function visTab(navn) {
-  for (const t of ['generer', 'turnus', 'ansatte', 'valider']) {
+  for (const t of ['generer', 'turnus', 'ansatte', 'valider', 'hvaom']) {
     document.getElementById('tab-' + t).classList.toggle('skjult', t !== navn);
     document.getElementById('tabknapp-' + t).classList.toggle('aktiv', t === navn);
   }
@@ -515,6 +567,12 @@ function fyllLaasValg() {
   skiftSel.innerHTML = skiftListe.map(s => `<option value="${esc(s.navn)}">${esc(s.navn)}</option>`).join('');
   if (skiftValgt && skiftListe.some(s => s.navn === skiftValgt)) skiftSel.value = skiftValgt;
   document.getElementById('laas-dato').value = document.getElementById('start').value;
+  const bevarSel = document.getElementById('bevar-navn');
+  if (bevarSel) {
+    const bevarValgt = bevarSel.value;
+    bevarSel.innerHTML = ansatteListe.map(a => `<option value="${esc(a.navn)}">${esc(a.navn)}</option>`).join('');
+    if (bevarValgt && ansatteListe.some(a => a.navn === bevarValgt)) bevarSel.value = bevarValgt;
+  }
 }
 
 function laasVakt() {
@@ -841,12 +899,229 @@ async function slettForvalg() {
   }
 }
 
+let bevarOrdninger = [];
+
+async function leggTilBevar() {
+  const statusEl = document.getElementById('bevar-liste');
+  const fil = document.getElementById('bevarfil').files[0];
+  if (!fil) { statusEl.innerHTML = '<div class="status brudd">Velg en .ics-fil først.</div>'; return; }
+  const navn = document.getElementById('bevar-navn').value;
+  if (!navn) { statusEl.innerHTML = '<div class="status brudd">Velg hvilken ansatt ordningen gjelder.</div>'; return; }
+  const tekst = await fil.text();
+  bevarOrdninger = bevarOrdninger.filter(o => o.navn !== navn);
+  bevarOrdninger.push({navn, filnavn: fil.name, tekst});
+  document.getElementById('bevar-filnavn').textContent = '';
+  document.getElementById('bevarfil').value = '';
+  renderBevar();
+}
+
+function fjernBevar(i) { bevarOrdninger.splice(i, 1); renderBevar(); }
+
+function renderBevar() {
+  const el = document.getElementById('bevar-liste');
+  el.innerHTML = bevarOrdninger.length
+    ? '<table>' + bevarOrdninger.map((o, i) => `<tr><td>${esc(o.navn)}</td><td>${esc(o.filnavn)}</td><td><button class="liten" onclick="fjernBevar(${i})">Fjern</button></td></tr>`).join('') + '</table>'
+    : '<p class="laster">Ingen ordninger lagt til.</p>';
+}
+
+let planerListe = [];
+
+async function hentPlaner() {
+  const el = document.getElementById('arkiv-liste');
+  try {
+    const r = await fetch('/api/planer');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.feil || r.status);
+    planerListe = d.planer || [];
+    el.innerHTML = planerListe.length
+      ? '<table><tr><th>Navn</th><th>Lagret</th><th>Periode</th><th>Ansatte</th><th>Udekket</th><th>Brudd</th><th>Motor</th><th></th></tr>' +
+        planerListe.map((p, i) => `<tr><td>${esc(p.navn)}</td><td>${esc((p.lagret || '').replace('T', ' ').slice(0, 16))}</td><td>${esc(p.periode.start || '')} – ${esc(p.periode.slutt || '')}</td><td>${p.antall_ansatte}</td><td>${p.udekket}</td><td>${p.brudd}</td><td>${esc(p.motor)}</td><td><button class="liten" onclick="lastPlan(${i})">Last</button> <button class="liten" onclick="slettPlan(${i})">Slett</button></td></tr>`).join('') + '</table>'
+      : '<p class="laster">Ingen lagrede forslag ennå – generer et forslag og klikk «Lagre siste forslag».</p>';
+    const selA = document.getElementById('arkiv-sammenlign-a');
+    const selB = document.getElementById('arkiv-sammenlign-b');
+    const va = selA.value, vb = selB.value;
+    const opts = planerListe.map((p, i) => `<option value="${i}">${esc(p.navn)}</option>`).join('');
+    selA.innerHTML = opts || '<option value="">–</option>';
+    selB.innerHTML = opts || '<option value="">–</option>';
+    if (va && planerListe[+va]) selA.value = va;
+    if (vb && planerListe[+vb]) selB.value = vb;
+  } catch (e) {
+    el.innerHTML = `<div class="status brudd">Kunne ikke hente planarkivet: ${esc(e.message)}</div>`;
+  }
+}
+
+async function lagrePlan() {
+  const statusEl = document.getElementById('arkiv-status');
+  const navn = document.getElementById('arkiv-navn').value.trim();
+  if (!navn) { statusEl.innerHTML = '<div class="status brudd">Gi forslaget et navn.</div>'; return; }
+  if (!sisteResultat) { statusEl.innerHTML = '<div class="status brudd">Generer et forslag først.</div>'; return; }
+  try {
+    const r = await fetch('/api/planer', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({navn, resultat: sisteResultat, parametre: {motor: (sisteResultat.motor || {}).navn}})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.feil || r.status);
+    statusEl.innerHTML = `<div class="status ok">✓ Lagret «${esc(d.navn)}» (${d.antall} i arkivet).</div>`;
+    document.getElementById('arkiv-navn').value = '';
+    await hentPlaner();
+  } catch (e) {
+    statusEl.innerHTML = `<div class="status brudd">Kunne ikke lagre forslaget: ${esc(e.message)}</div>`;
+  }
+}
+
+async function lastPlan(i) {
+  const statusEl = document.getElementById('arkiv-status');
+  const navn = planerListe[i].navn;
+  try {
+    const r = await fetch('/api/planer?navn=' + encodeURIComponent(navn));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.feil || r.status);
+    visGenerert(d.resultat);
+    visTab('turnus');
+    statusEl.innerHTML = `<div class="status ok">✓ Lastet «${esc(d.navn)}» fra arkivet. Eksport per person krever at forslaget genereres på nytt.</div>`;
+  } catch (e) {
+    statusEl.innerHTML = `<div class="status brudd">Kunne ikke laste planen: ${esc(e.message)}</div>`;
+  }
+}
+
+async function slettPlan(i) {
+  const statusEl = document.getElementById('arkiv-status');
+  const navn = planerListe[i].navn;
+  try {
+    const r = await fetch('/api/planer?navn=' + encodeURIComponent(navn), {method:'DELETE'});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.feil || r.status);
+    statusEl.innerHTML = d.ok ? `<div class="status ok">✓ Slettet «${esc(navn)}».</div>` : `<div class="status brudd">Fant ikke «${esc(navn)}».</div>`;
+    await hentPlaner();
+  } catch (e) {
+    statusEl.innerHTML = `<div class="status brudd">Kunne ikke slette: ${esc(e.message)}</div>`;
+  }
+}
+
+async function sammenlignPlaner() {
+  const el = document.getElementById('arkiv-sammenligning');
+  const ia = document.getElementById('arkiv-sammenlign-a').value;
+  const ib = document.getElementById('arkiv-sammenlign-b').value;
+  if (ia === '' || ib === '') { el.innerHTML = '<div class="status">Lagre minst to forslag først.</div>'; return; }
+  if (ia === ib) { el.innerHTML = '<div class="status">Velg to ulike forslag.</div>'; return; }
+  try {
+    const [ra, rb] = await Promise.all([
+      fetch('/api/planer?navn=' + encodeURIComponent(planerListe[+ia].navn)),
+      fetch('/api/planer?navn=' + encodeURIComponent(planerListe[+ib].navn))]);
+    const pa = await ra.json();
+    const pb = await rb.json();
+    if (!ra.ok) throw new Error(pa.feil || ra.status);
+    if (!rb.ok) throw new Error(pb.feil || rb.status);
+    el.innerHTML = visPlanDiff(pa, pb);
+  } catch (e) {
+    el.innerHTML = `<div class="status brudd">Kunne ikke sammenligne: ${esc(e.message)}</div>`;
+  }
+}
+
+function visPlanDiff(pa, pb) {
+  const gammel = new Map((pa.resultat.ansatte || []).map(a => [a.navn, a]));
+  const diff = (verdi, forrige) => {
+    const d = +(verdi - forrige).toFixed(1);
+    const farge = d > 0 ? 'var(--rød)' : d < 0 ? 'var(--grønn)' : 'var(--grå)';
+    return `${verdi} <span style="color:${farge};font-size:11px">${d > 0 ? '+' : ''}${d}</span>`;
+  };
+  let html = `<h3>Sammenligning: «${esc(pa.navn)}» mot «${esc(pb.navn)}»</h3><table><tr><th>Ansatt</th><th>Skift</th><th>Timer</th><th>Snitt/uke</th><th>Natt</th><th>Kveld</th><th>Helg</th></tr>`;
+  for (const b of pb.resultat.ansatte || []) {
+    const a = gammel.get(b.navn);
+    if (!a) { html += `<tr><td>${esc(b.navn)}</td><td colspan="6">ny i «${esc(pb.navn)}»</td></tr>`; continue; }
+    html += `<tr><td>${esc(b.navn)}</td><td>${diff(b.skift, a.skift)}</td><td>${diff(Math.round(b.timer), Math.round(a.timer))}</td><td>${diff(b.snitt_uke, a.snitt_uke)}</td><td>${diff(b.natt, a.natt)}</td><td>${diff(b.kveld || 0, a.kveld || 0)}</td><td>${diff(b.helg || 0, a.helg || 0)}</td></tr>`;
+  }
+  const navneneB = new Set((pb.resultat.ansatte || []).map(a => a.navn));
+  for (const a of pa.resultat.ansatte || []) {
+    if (!navneneB.has(a.navn)) html += `<tr><td>${esc(a.navn)}</td><td colspan="6">finnes bare i «${esc(pa.navn)}»</td></tr>`;
+  }
+  return html + '</table>';
+}
+
+let simAnsatte = [];
+
+function simFraNaa() {
+  simAnsatte = ansatteListe.map(a => ({...a, modaliteter: [...a.modaliteter], foretrekker: [...(a.foretrekker || [])], unnga: [...(a.unnga || [])], utilgjengelige_dager: [...(a.utilgjengelige_dager || [])], skift_tilgang: [...(a.skift_tilgang || [])]}));
+  renderSim();
+  document.getElementById('sim-status').innerHTML = '<div class="status">Kopi av nåværende ansattliste lastet inn i simuleringen.</div>';
+}
+
+function simLeggTil(gruppe) {
+  simAnsatte.push({navn: 'Ny ' + (gruppe === 'fagradiograf' ? 'fagradiograf' : 'radiograf'), yrkesgruppe: gruppe, modaliteter: gruppe === 'fagradiograf' ? ['Røntgen'] : ['Røntgen', 'CT'], stillingsprosent: 100, foretrekker: [], unnga: [], utilgjengelige_dager: [], langvakt_uke_maks: null, helg_hver_n: null, skift_tilgang: []});
+  renderSim();
+}
+
+function simGruppe(i, gruppe) {
+  simAnsatte[i].yrkesgruppe = gruppe;
+  if (gruppe === 'fagradiograf') simAnsatte[i].modaliteter = [simAnsatte[i].modaliteter[0] || 'Røntgen'];
+  renderSim();
+}
+
+function renderSim() {
+  const el = document.getElementById('sim-tabell');
+  el.innerHTML = simAnsatte.length
+    ? '<table><tr><th>Navn</th><th>Yrkesgruppe</th><th>Modaliteter</th><th>Stilling %</th><th></th></tr>' +
+      simAnsatte.map((a, i) => `<tr><td><input type="text" value="${esc(a.navn)}" style="width:110px" oninput="simAnsatte[${i}].navn = this.value"></td>` +
+        `<td><select onchange="simGruppe(${i}, this.value)"><option value="radiograf" ${a.yrkesgruppe !== 'fagradiograf' ? 'selected' : ''}>Radiograf</option><option value="fagradiograf" ${a.yrkesgruppe === 'fagradiograf' ? 'selected' : ''}>Fagradiograf</option></select></td>` +
+        `<td>${esc(a.modaliteter.join(', '))}</td>` +
+        `<td><input type="number" min="10" max="100" value="${a.stillingsprosent}" style="width:64px" oninput="simAnsatte[${i}].stillingsprosent = +this.value"></td>` +
+        `<td><button class="liten" onclick="simAnsatte.splice(${i},1);renderSim()">Fjern</button></td></tr>`).join('') + '</table>'
+    : '<p class="laster">Ingen ansatte i simuleringen – klikk «Start fra nåværende ansattliste» eller legg til manuelt.</p>';
+}
+
+async function simuler() {
+  const statusEl = document.getElementById('sim-status');
+  if (!simAnsatte.length) { statusEl.innerHTML = '<div class="status brudd">Legg til minst én ansatt i simuleringen.</div>'; return; }
+  const knapp = document.getElementById('sim-knapp');
+  knapp.disabled = true; knapp.textContent = 'Simulerer …';
+  try {
+    const r = await fetch('/api/hva-om', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({start: document.getElementById('start').value,
+                            dager: +document.getElementById('dager').value,
+                            skift: skiftListe,
+                            bemanning: hentBemanning(),
+                            uke_time_norm: +document.getElementById('norm').value,
+                            motor: document.getElementById('motor').value,
+                            helg_hver_n: document.getElementById('helg-frekvens').value === '' ? null : +document.getElementById('helg-frekvens').value,
+                            maks_natter: +document.getElementById('maks-natter').value,
+                            maks_kvelder: +document.getElementById('maks-kvelder').value,
+                            maks_arbeidsdager: +document.getElementById('maks-arbeidsdager').value,
+                            fri_etter_helg: document.getElementById('fri-etter-helg').checked,
+                            ansatte: simAnsatte})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.feil || r.status);
+    visSimResultat(d);
+  } catch (e) {
+    statusEl.innerHTML = `<div class="status brudd">Feil: ${esc(e.message)}</div>`;
+  }
+  knapp.disabled = false; knapp.textContent = 'Kjør simulering';
+}
+
+function visSimResultat(d) {
+  let html = '';
+  for (const a of d.sim_advarsler || []) html += `<p class="laster">• ${esc(a)}</p>`;
+  if (d.udekket.length) {
+    html += `<div class="status brudd">✗ Udekket behov: ${d.udekket.length} vakt(er) kan ikke besettes med denne bemanningen.<ul>`;
+    for (const u of d.udekket) html += `<li>${esc(u.skift)} ${esc(u.dato)}: ${esc(u.kompetanse)}</li>`;
+    html += '</ul></div>';
+  } else {
+    html += '<div class="status ok">✓ Alt dekningsbehov kan besettes med denne bemanningen.</div>';
+  }
+  html += valideringHtml(d.validering, 'simulering');
+  html += '<table><tr><th>Navn</th><th>Yrkesgruppe</th><th>Prosent</th><th>Vakter</th><th>Timer</th><th>Snitt/uke</th><th>Natt</th><th>Kveld</th><th>Helg</th></tr>';
+  for (const a of d.ansatte) html += `<tr><td>${esc(a.navn)}</td><td>${esc(a.yrkesgruppe)}</td><td>${a.prosent}</td><td>${a.skift}</td><td>${Math.round(a.timer)}</td><td>${a.snitt_uke}</td><td>${a.natt}</td><td>${a.kveld || 0}</td><td>${a.helg || 0}</td></tr>`;
+  html += '</table><p class="laster">Simulering – lagres ikke. Bruk Ansatte-fanen og lagre der hvis du vil gjøre endringene faste.</p>';
+  document.getElementById('sim-status').innerHTML = html;
+}
+
 hentInnstillinger();
 lastSkift();
 lastAnsatte();
 lastForvalgListe();
 fyllLaasValg();
 renderLaaste();
+renderBevar();
+renderSim();
+hentPlaner();
 
 async function generer() {
   const knapp = document.getElementById('generer-knapp');
@@ -867,7 +1142,8 @@ async function generer() {
                             maks_kvelder: +document.getElementById('maks-kvelder').value,
                             maks_arbeidsdager: +document.getElementById('maks-arbeidsdager').value,
                             fri_etter_helg: document.getElementById('fri-etter-helg').checked,
-                            laaste: laasteVakter})});
+                            laaste: laasteVakter,
+                            bevar_ics: bevarOrdninger.map(o => ({navn: o.navn, tekst: o.tekst}))})});
     const data = await r.json();
     if (!r.ok) throw new Error(data.feil || r.status);
     visGenerert(data);
@@ -1007,6 +1283,10 @@ function visGenerert(d) {
       : 'Generert med rask greedy-motor';
     if (m.merknad) txt += ' – ' + m.merknad;
     html += `<p class="laster">${esc(txt)}</p>`;
+  }
+  if (d.bevar && d.bevar.aktiv) {
+    html += `<div class="status ok">Bygget på dagens ordning: ${d.bevar.bevart} av ${d.bevar.totalt} vakter fra iCal er bevart i forslaget.</div>`;
+    for (const m of d.bevar_merknader || []) html += `<p class="laster">• ${esc(m)}</p>`;
   }
   html += visUkeMatrix(d);
   html += '<div id="sammenligning"></div>';
@@ -1153,7 +1433,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { lukkModal(); return; }
   if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button') return;
   if (e.key === 'Enter') generer();
-  else if (['1', '2', '3', '4'].includes(e.key)) visTab(['generer', 'turnus', 'ansatte', 'valider'][+e.key - 1]);
+  else if (['1', '2', '3', '4', '5'].includes(e.key)) visTab(['generer', 'turnus', 'ansatte', 'valider', 'hvaom'][+e.key - 1]);
 });
 
 function visVaktbytte(d) {
@@ -1240,6 +1520,22 @@ function visValidering(d, filnavn) {
   skjulTomTurnus();
   document.getElementById('resultat').innerHTML = html + '</section>';
 }
+
+(function initBevarDrop() {
+  const drop = document.getElementById('bevar-drop');
+  const filInput = document.getElementById('bevarfil');
+  if (!drop || !filInput) return;
+  const visNavn = () => {
+    const f = filInput.files[0];
+    document.getElementById('bevar-filnavn').textContent = f ? f.name : '';
+  };
+  ['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => {
+    if (e.dataTransfer && e.dataTransfer.files.length) { filInput.files = e.dataTransfer.files; visNavn(); }
+  });
+  filInput.addEventListener('change', visNavn);
+})();
 
 (function initIcsDrop() {
   const drop = document.getElementById('ics-drop');

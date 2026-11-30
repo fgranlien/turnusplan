@@ -3,6 +3,26 @@
 Versjonsnummerering: **heltall** (2.0 → 3.0) for større omstruktureringer,
 **desimal** (2.3 → 2.4) for mindre endringer og forbedringer.
 
+## 3.0 – Bemanningsanalyse «Hva om», bygg på dagens ordning og planarkiv
+
+- **«Hva om» – bemanningsanalyse (ny fane):** simuler ulik bemanning mot samme
+  dekningsbehov – legg til/fjern ansatte, endre yrkesgruppe og stillingsprosent,
+  og se umiddelbart udekket behov, valideringsstatus og belastning per person
+  (vakter, timer, snitt/uke, natt, kveld, helg). Simuleringen lagres ikke og
+  berører ikke den lagrede ansattlisten
+- **Bygg på dagens ordning (nytt valg i Generer-fanen):** last inn eksisterende
+  turnus som iCal (f.eks. fra Minarbeidsplan) per ansatt. Vaktene får høy vekt i
+  genereringen (både greedy og CP-SAT), slik at forslaget ligner mest mulig på
+  dagens ordning – bare vakter som bryter aml-reglene eller bemanningsbehovet
+  endres. Resultatet viser hvor mange vakter som ble bevart, og kortere møter
+  (< 3 t) og vakter utenfor perioden hoppes over med merknad
+- **Planarkiv (nytt i Turnus-fanen):** lagre genererte forslag under egne navn
+  («Forslag A/B/C»), hent dem frem igjen senere og slett dem. Lagres filbasert i
+  `planer/`-mappen (atomiske skriv). Ny sammenligning som viser forskjellen per
+  ansatt mellom to lagrede forslag (skift, timer, snitt/uke, natt, kveld, helg)
+- Nye API-endepunkter: `/api/hva-om`, `/api/planer` (GET/POST/DELETE)
+- 11 nye tester (51 totalt)
+
 ## 2.27 – Kodegjennomgang og UI-rydding
 
 - Gjennomlesing av hele kodebasen; rettet og ryddet:

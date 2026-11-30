@@ -184,6 +184,7 @@ turnus/
   skift_lager.py Lager/leser av egendefinerte skift (skift.json)
   ansatte_lager.py  Lager/leser av ansatte (ansatte.json)
   forvalg_lager.py  Lager/leser av forvalg (forvalg.json)
+  plan_lager.py  Planarkiv for lagrede turnusforslag (planer/)
   lager.py       Atomisk filskriving (tmp-fil + os.replace)
   webgui.py      Lokal webserver (127.0.0.1) med JSON-API for GUI-et
   demo_data.py   Modaliteter, yrkesgrupper og automatisk ansattdimensjonering
@@ -194,6 +195,8 @@ run.sh           Kjøre-skript for Mac/Linux
 tests/
   test_motorer.py  Unittests som kjører greedy og CP-SAT på samme input
                    og krever at begge består samme regelvalidering
+  test_arkiv.py    Tester for planarkiv, iCal-seeding («bygg på dagens
+                   ordning») og bemanningsanalyse («hva om»)
 ```
 
 ## Helger
@@ -217,6 +220,29 @@ ollama pull llama3.1   # eller en annen modell
 Alt kjøres på din egen maskin – ingen ansatdata sendes ut. Modellen
 foreslår bare preferanser; du ser og bekrefter forslaget før det brukes,
 og generatoren håndhever fortsatt alle aml-regler selv.
+
+## «Hva om» – bemanningsanalyse
+
+I «Hva om»-fanen kan du simulere ulik bemanning mot samme dekningsbehov:
+legg til eller fjern ansatte, endre yrkesgruppe og stillingsprosent, og se
+udekket behov og belastning per person. Simuleringen lagres ikke og
+berører ikke den lagrede ansattlisten. Brukes til å svare på spørsmål som
+«hva om vi får to nye radiografer?» eller «kan vi klare oss med én færre
+i tredelt turnus?»
+
+## Bygg på dagens ordning
+
+I Generer-fanen kan du laste inn eksisterende turnus som iCal (én fil per
+ansatt, f.eks. fra Minarbeidsplan). Vaktene får høy vekt i genereringen,
+slik at forslaget ligner mest mulig på dagens ordning – bare vakter som
+bryter aml-reglene eller bemanningsbehovet endres. Resultatet viser hvor
+mange vakter som ble bevart.
+
+## Planarkiv
+
+I Turnus-fanen kan du lagre genererte forslag under egne navn (f.eks.
+«Forslag A/B/C»), hente dem frem igjen og sammenligne to forslag per ansatt
+(skift, timer, snitt/uke, natt, kveld, helg). Lagres i `planer/`-mappen.
 
 ## Utvidelsespunkter
 

@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import VERSJON, ansatte_lager, forvalg_lager, llm_tolk, regler, skift_lager
+from . import VERSJON, ansatte_lager, forvalg_lager, llm_tolk, plan_lager, regler, skift_lager
 from .demo_data import MODALITETER, bygg_ansatte, bygg_behov, standard_bemanning
 from .ics_export import bygg_ics
 from .modeller import SkiftDef
@@ -65,6 +65,81 @@ def _maks_arbeidsdager_arg(verdi) -> int:
         return 4
 
 
+def _ansatte_fra_rader(rader) -> tuple[list, list[str]]:
+    ansatte: list = []
+    advarsler: list[str] = []
+    brukte: set[str] = set()
+    for i, rad in enumerate(rader):
+        if not isinstance(rad, dict):
+            raise ValueError(f"Ansatt nr. {i + 1}: ugyldig format")
+        a, adv = ansatte_lager.til_ansatt(rad, i, brukte)
+        ansatte.append(a)
+        advarsler.extend(adv)
+    if not ansatte:
+        raise ValueError("Simuleringen trenger minst \u00e9n ansatt")
+    regler.sett_helg_offsatter(ansatte)
+    return ansatte, advarsler
+
+
+def _bevar_par(bevar, ansatte, defs, start, antall_dager) -> tuple[list, list[str]]:
+    par: list[tuple[str, Skift]] = []
+    avvist: list[str] = []
+    med_navn = {a.navn: a for a in ansatte}
+    for b in bevar or []:
+        navn = str(b.get("navn", "")).strip()
+        dato_iso = str(b.get("dato", "")).strip()
+        skift_navn = str(b.get("skift", "")).strip()
+        try:
+            dato = date.fromisoformat(dato_iso)
+        except ValueError:
+            avvist.append(f"Bevart vakt avvist: ugyldig dato '{dato_iso}'")
+            continue
+        if not (start <= dato < start + timedelta(days=antall_dager)):
+            continue
+        ansatt = med_navn.get(navn)
+        skift_def = next((d for d in defs if d.navn == skift_navn), None)
+        if ansatt is None or skift_def is None:
+            avvist.append(f"Bevart vakt avvist: ukjent ansatt '{navn}' eller skift '{skift_navn}'")
+            continue
+        par.append((ansatt.id, Skift(dato, skift_def)))
+    return par, avvist
+
+
+def _narmeste_skift(vakt, defs):
+    start_t = vakt.start.hour + vakt.start.minute / 60
+    varighet_t = vakt.varighet.total_seconds() / 3600
+    beste = None
+    beste_poeng = None
+    for sd in defs:
+        poeng = abs(start_t - (sd.start_time % 24)) + 2.0 * abs(varighet_t - sd.varighet.total_seconds() / 3600)
+        if (vakt.kategori == "NATT") != sd.er_natt:
+            poeng += 10.0
+        if beste_poeng is None or poeng < beste_poeng:
+            beste, beste_poeng = sd, poeng
+    if beste is None or beste_poeng >= 8.0:
+        return None
+    return beste
+
+
+def bevar_fra_ics(tekst: str, ansattnavn: str, defs: list[SkiftDef], start: date, antall_dager: int) -> tuple[list[dict], list[str]]:
+    vakter, merknader = les_ics_tekst(tekst)
+    slutt = start + timedelta(days=antall_dager)
+    bevar: list[dict] = []
+    avvist = list(merknader)
+    for v in vakter:
+        if not (start <= v.dato < slutt):
+            continue
+        if v.varighet.total_seconds() < 3 * 3600:
+            avvist.append(f"{v.etikett} {v.dato:%d.%m}: kort møte på {v.varighet.total_seconds() / 3600:.1f} t hoppes over")
+            continue
+        sd = _narmeste_skift(v, defs)
+        if sd is None:
+            avvist.append(f"{v.etikett} {v.dato:%d.%m}: fant ingen passende skifttype")
+            continue
+        bevar.append({"navn": ansattnavn, "dato": v.dato.isoformat(), "skift": sd.navn})
+    return bevar, avvist
+
+
 def generer_json(
     start: date,
     antall_dager: int,
@@ -81,6 +156,8 @@ def generer_json(
     maks_kvelder: int = 2,
     maks_arbeidsdager: int = 4,
     fri_etter_helg: bool = True,
+    ansatte_overstyr: list | None = None,
+    bevar_ics: list[dict] | None = None,
 ) -> dict:
     defs = skift_defs if skift_defs is not None else skift_lager.skift_defs_for(langvakter)
     bemanning_cfg = standard_bemanning(defs)
@@ -95,17 +172,32 @@ def generer_json(
                 "helg": max(0, min(12, int(verdier.get("helg", 0)))),
             }
     behov = bygg_behov(bemanning_cfg, defs)
-    lagrede = ansatte_lager.les_lagrede()
-    if lagrede:
-        ansatte = lagrede
-        ansatte_kilde = "lagret"
+    if ansatte_overstyr:
+        ansatte = list(ansatte_overstyr)
+        ansatte_kilde = "simulering"
     else:
-        ansatte = bygg_ansatte(behov, defs)
-        ansatte_kilde = "demo"
+        lagrede = ansatte_lager.les_lagrede()
+        if lagrede:
+            ansatte = lagrede
+            ansatte_kilde = "lagret"
+        else:
+            ansatte = bygg_ansatte(behov, defs)
+            ansatte_kilde = "demo"
     regler.sett_global_helgfrekvens(ansatte, helg_hver_n)
     regler.sett_helg_offsatter(ansatte)
     rotasjon_arg = (syklus_uker * 7, len(defs)) if rotasjon and syklus_uker > 0 else None
     laaste_par, laaste_avvist = _laaste_par(laaste, ansatte, defs, start, antall_dager)
+    bevar_liste: list[dict] = []
+    bevar_merknader: list[str] = []
+    for ordning in bevar_ics or []:
+        if not isinstance(ordning, dict):
+            continue
+        b, avv = bevar_fra_ics(
+            str(ordning.get("tekst", "")), str(ordning.get("navn", "")).strip(), defs, start, antall_dager
+        )
+        bevar_liste.extend(b)
+        bevar_merknader.extend(avv)
+    bevar_par, bevar_avvist = _bevar_par(bevar_liste, ansatte, defs, start, antall_dager)
     motor_brukt = "greedy"
     motor_status = ""
     motor_tid = None
@@ -118,7 +210,7 @@ def generer_json(
         if not cpsat_tilgjengelig():
             motor_merknad = "ortools er ikke installert (pip3 install ortools) \u2013 bruker greedy."
         else:
-            los = loes_med_cpsat(ansatte, behov, start, antall_dager, defs, uke_time_norm, laaste=laaste_par, maks_natter=maks_natter_arg, maks_kvelder=maks_kvelder_arg, maks_arbeidsdager=maks_arbeidsdager_arg, fri_etter_helg=fri_etter_helg_arg)
+            los = loes_med_cpsat(ansatte, behov, start, antall_dager, defs, uke_time_norm, laaste=laaste_par, maks_natter=maks_natter_arg, maks_kvelder=maks_kvelder_arg, maks_arbeidsdager=maks_arbeidsdager_arg, fri_etter_helg=fri_etter_helg_arg, bevar=bevar_par)
             if los is not None:
                 motor_brukt = "cpsat"
                 motor_status = los.status
@@ -132,7 +224,7 @@ def generer_json(
     if motor_brukt == "greedy":
         plan = TurnusGenerator(
             ansatte, behov, start, antall_dager, defs, True, uke_time_norm, rotasjon_arg, laaste_par,
-            maks_natter_arg, maks_kvelder_arg, maks_arbeidsdager_arg, fri_etter_helg_arg,
+            maks_natter_arg, maks_kvelder_arg, maks_arbeidsdager_arg, fri_etter_helg_arg, bevar_par,
         ).generer()
     global _siste_plan
     _siste_plan = {
@@ -151,6 +243,7 @@ def generer_json(
         "maks_kvelder": maks_kvelder_arg,
         "maks_arbeidsdager": maks_arbeidsdager_arg,
         "fri_etter_helg": fri_etter_helg_arg,
+        "bevar_par": bevar_par,
     }
     motor_info = {"navn": motor_brukt, "status": motor_status, "tid": motor_tid, "merknad": motor_merknad}
     return _resultat_fra_plan(
@@ -158,6 +251,7 @@ def generer_json(
         uke_time_norm, rotasjon_arg, ansatte_kilde, motor_info=motor_info,
         laaste_avvist=laaste_avvist, maks_natter=maks_natter_arg, maks_kvelder=maks_kvelder_arg,
         maks_arbeidsdager=maks_arbeidsdager_arg, fri_etter_helg=fri_etter_helg_arg,
+        bevar_par=bevar_par, bevar_merknader=bevar_merknader + bevar_avvist,
     )
 
 
@@ -229,6 +323,8 @@ def _resultat_fra_plan(
     maks_kvelder=2,
     maks_arbeidsdager=4,
     fri_etter_helg=True,
+    bevar_par=None,
+    bevar_merknader=None,
 ):
     if udekket is None:
         udekket = plan.udekket
@@ -352,6 +448,12 @@ def _resultat_fra_plan(
     kriterier = regler.turnus_kriterier(plan.tildelinger, ansatte, start, antall_dager, defs)
     tariff_brudd = regler.tariff_sjekk(plan.tildelinger, ansatte, start, antall_dager, uke_time_norm)
 
+    bevar_blokk = None
+    if bevar_par:
+        tot = len(bevar_par)
+        bevart = sum(1 for a_id, sk in bevar_par if sk in plan.tildelinger.get(a_id, []))
+        bevar_blokk = {"aktiv": True, "bevart": bevart, "totalt": tot}
+
     maks_var = max(d.varighet.total_seconds() / 3600 for d in defs)
     modus = "langvakter 12 t" if maks_var > 10 else "8-timers turnus"
     if rotasjon_arg:
@@ -400,6 +502,8 @@ def _resultat_fra_plan(
         "skift_koder": koder_defs,
         "skift_klasser": klasse_koder,
         "laaste_feilet": list(getattr(plan, "laaste_feilet", [])) + list(laaste_avvist or []),
+        "bevar": bevar_blokk,
+        "bevar_merknader": list(bevar_merknader or []),
         "validering": feil,
         "ics": bygg_ics(plan.tildelinger, ansatte, defs, f"Turnusforslag {start.isoformat()}")
     }
@@ -481,6 +585,7 @@ def vaktbytte_json(navn_a: str, navn_b: str, dato_iso: str, skift_navn: str) -> 
         ctx["rotasjon_arg"], ctx["ansatte_kilde"], ctx["udekket"],
         maks_natter=ctx.get("maks_natter", 2), maks_kvelder=ctx.get("maks_kvelder", 2),
         maks_arbeidsdager=ctx.get("maks_arbeidsdager", 4), fri_etter_helg=ctx.get("fri_etter_helg", True),
+        bevar_par=ctx.get("bevar_par"),
     )
     if skift_b is not None:
         melding = f"{navn_a} og {navn_b} byttet vakter {dato_iso}: {skift_navn} mot {skift_b.type.navn}"
@@ -506,6 +611,32 @@ def valider_json(tekst: str, filnavn: str, stillingsprosent: float) -> dict:
         "typer": typer,
         "merknader": merknader,
         "feil": regler.valider_vakter(vakter, stillingsprosent, "Deg"),
+    }
+
+
+def _generer_arg(data: dict) -> dict:
+    start = date.fromisoformat(data["start"])
+    dager = max(1, min(int(data.get("dager", 14)), 84))
+    norm = float(data.get("uke_time_norm", 40) or 40)
+    norm = max(20.0, min(40.0, norm))
+    skift_defs = skift_lager.parse_liste(data["skift"]) if data.get("skift") else None
+    return {
+        "start": start,
+        "antall_dager": dager,
+        "langvakter": bool(data.get("langvakter")),
+        "bemanning": data.get("bemanning"),
+        "uke_time_norm": norm,
+        "skift_defs": skift_defs,
+        "rotasjon": bool(data.get("rotasjon")),
+        "syklus_uker": int(data.get("syklus_uker", 4) or 4),
+        "motor": str(data.get("motor", "greedy")),
+        "laaste": data.get("laaste"),
+        "helg_hver_n": _helg_arg(data.get("helg_hver_n")),
+        "maks_natter": _maks_natter_arg(data.get("maks_natter")),
+        "maks_kvelder": _maks_kvelder_arg(data.get("maks_kvelder")),
+        "maks_arbeidsdager": _maks_arbeidsdager_arg(data.get("maks_arbeidsdager")),
+        "fri_etter_helg": bool(data.get("fri_etter_helg", True)),
+        "bevar_ics": data.get("bevar_ics") or None,
     }
 
 
@@ -567,6 +698,18 @@ class Handler(BaseHTTPRequestHandler):
         elif sti == "/api/forvalg":
             resultat = {"forvalg": forvalg_lager.les_alle()}
             self._send(200, json.dumps(resultat, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+        elif sti == "/api/planer":
+            spørring = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            navn = spørring.get("navn", [""])[0].strip()
+            if navn:
+                post = plan_lager.les(navn)
+                if not post:
+                    self._send(404, json.dumps({"feil": f"Fant ikke planen '{navn}'"}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+                    return
+                self._send(200, json.dumps(post, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+            else:
+                resultat = {"planer": plan_lager.les_alle()}
+                self._send(200, json.dumps(resultat, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
         elif sti == "/api/skift":
             lagrede = skift_lager.les_lagrede()
             defs = lagrede or skift_lager.standard()
@@ -599,22 +742,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if sti == "/api/generer":
                 data = json.loads(kropp)
-                start = date.fromisoformat(data["start"])
-                dager = max(1, min(int(data.get("dager", 14)), 84))
-                norm = float(data.get("uke_time_norm", 40) or 40)
-                norm = max(20.0, min(40.0, norm))
-                skift_defs = skift_lager.parse_liste(data["skift"]) if data.get("skift") else None
-                resultat = generer_json(
-                    start, dager, bool(data.get("langvakter")), data.get("bemanning"), norm, skift_defs,
-                    bool(data.get("rotasjon")), int(data.get("syklus_uker", 4) or 4),
-                    str(data.get("motor", "greedy")),
-                    data.get("laaste"),
-                    _helg_arg(data.get("helg_hver_n")),
-                    _maks_natter_arg(data.get("maks_natter")),
-                    _maks_kvelder_arg(data.get("maks_kvelder")),
-                    _maks_arbeidsdager_arg(data.get("maks_arbeidsdager")),
-                    bool(data.get("fri_etter_helg", True)),
-                )
+                resultat = generer_json(**_generer_arg(data))
+            elif sti == "/api/hva-om":
+                data = json.loads(kropp)
+                args = _generer_arg(data)
+                ansatte_sim, advarsler = _ansatte_fra_rader(data.get("ansatte") or [])
+                args["ansatte_overstyr"] = ansatte_sim
+                resultat = generer_json(**args)
+                resultat["sim_advarsler"] = advarsler
+            elif sti == "/api/planer":
+                data = json.loads(kropp)
+                post = plan_lager.lagre(data.get("navn"), data.get("resultat"), data.get("parametre"))
+                resultat = {"ok": True, "navn": post["navn"], "antall": len(plan_lager.les_alle())}
             elif sti == "/api/skift":
                 data = json.loads(kropp)
                 antall, defs = skift_lager.lagre(data)
@@ -684,6 +823,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, json.dumps({"feil": "navn må oppgis"}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
                 return
             slettet = forvalg_lager.slett(navn)
+            self._send(200, json.dumps({"ok": slettet}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+        elif sti == "/api/planer":
+            spørring = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            navn = spørring.get("navn", [""])[0].strip()
+            if not navn:
+                self._send(400, json.dumps({"feil": "navn må oppgis"}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+                return
+            slettet = plan_lager.slett(navn)
             self._send(200, json.dumps({"ok": slettet}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
         else:
             self._send(404, b"ikke funnet", "text/plain; charset=utf-8")
