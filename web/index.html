@@ -157,7 +157,7 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
   </div>
   <div id="tab-generer">
   <section class="card">
-    <h2><span class="steg">1</span> Periode og motor</h2>
+    <h2><span class="steg">1</span> Periode, motor og regler</h2>
     <div class="rad">
       <label>Startdato <input type="date" id="start" value="2025-03-03"></label>
       <label>Antall dager <input type="number" id="dager" value="28" min="7" max="84" step="7"></label>
@@ -180,6 +180,26 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
           <option value="33.6">33,6 t – helkontinuerlig/sammenlignbart skiftarbeid</option>
         </select>
       </label>
+      <label>Helgefrekvens (alle uten eget ønske)
+        <select id="helg-frekvens" title="Gjelder alle ansatte som ikke har egen «Helg hver N.»-verdi. Ansatte med egen verdi beholder den.">
+          <option value="">Ingen begrensning</option>
+          <option value="1">Hver helg</option>
+          <option value="2">Hver 2. helg</option>
+          <option value="3">Hver 3. helg</option>
+          <option value="4">Hver 4. helg</option>
+          <option value="0">Aldri helg</option>
+        </select>
+      </label>
+      <label>Motor
+        <span class="segment" id="motor-segment">
+          <button type="button" class="aktiv" data-motor="greedy" onclick="settMotor('greedy')" title="Rask heuristikk, alltid på under et sekund">Rask (greedy)</button>
+          <button type="button" data-motor="cpsat" onclick="settMotor('cpsat')" title="Optimaliserer med begrensninger, kan ta opptil 30 sekunder">Nøyaktig (CP-SAT)</button>
+        </span>
+        <input type="hidden" id="motor" value="greedy">
+      </label>
+    </div>
+    <div class="rad" style="margin-top:10px">
+      <span class="laster" style="align-self:center;min-width:110px">Belastningsgrenser</span>
       <label>Maks kvelder på rad
         <select id="maks-kvelder" title="Hvor mange kveldsvakter i strekk som tillates. 2 = unngår tre og fire kvelder på rad.">
           <option value="2" selected>2 (unngår 3+ på rad)</option>
@@ -203,23 +223,6 @@ button, input, select, textarea, .tabbar button, .card, .dropzone { transition: 
         </select>
       </label>
       <label class="sjekk"><input type="checkbox" id="fri-etter-helg" checked title="Ingen vakt mandagen etter en jobbet helg – og heller ikke tirsdagen etter en samlet langvaktshelg (lørdag og søndag begge jobbet med 12-timersvakter), slik at man får to sammenhengende fridager."> Fri etter helg</label>
-      <label>Helgefrekvens (alle uten eget ønske)
-        <select id="helg-frekvens" title="Gjelder alle ansatte som ikke har egen «Helg hver N.»-verdi. Ansatte med egen verdi beholder den.">
-          <option value="">Ingen begrensning</option>
-          <option value="1">Hver helg</option>
-          <option value="2">Hver 2. helg</option>
-          <option value="3">Hver 3. helg</option>
-          <option value="4">Hver 4. helg</option>
-          <option value="0">Aldri helg</option>
-        </select>
-      </label>
-      <label>Motor
-        <span class="segment" id="motor-segment">
-          <button type="button" class="aktiv" data-motor="greedy" onclick="settMotor('greedy')" title="Rask heuristikk, alltid på under et sekund">Rask (greedy)</button>
-          <button type="button" data-motor="cpsat" onclick="settMotor('cpsat')" title="Optimaliserer med begrensninger, kan ta opptil 30 sekunder">Nøyaktig (CP-SAT)</button>
-        </span>
-        <input type="hidden" id="motor" value="greedy">
-      </label>
     </div>
     <div class="rad" style="margin-top:10px">
       <label class="sjekk"><input type="checkbox" id="rotasjon"> Rotasjonsrullering</label>
@@ -1163,7 +1166,7 @@ function visVaktbytte(d) {
     <label>Skift <select id="bytt-skift">${skift}</select></label>
     <button class="liten" onclick="gjennomforBytte()">Foreslå og sjekk bytte</button>
   </div><div id="bytt-status"></div>
-  <p class="laster">Har mottakeren en vakt samme dag byttes de to vaktene; ellers overtar mottakeren vakten. Byttet gjennomføres bare hvis døgnhvile, ukeshvile, uketimer, kveld- og natteserier, kompetanse, fravær og dekning fortsatt er i orden.</p></div>`;
+  <p class="laster">Har mottakeren en vakt samme dag byttes de to vaktene; ellers overtar mottakeren vakten. Byttet gjennomføres bare hvis døgnhvile, ukeshvile, uketimer, kveld- og natteserier, arbeidsdager på rad, fri etter helg, kompetanse, fravær og dekning fortsatt er i orden.</p></div>`;
 }
 
 async function gjennomforBytte() {
@@ -1190,7 +1193,7 @@ async function gjennomforBytte() {
 }
 
 function valideringHtml(feil, kontekst) {
-  if (!feil.length) return `<div class="status ok">✓ Ingen brudd funnet (${esc(kontekst)}): døgnhvile 11 t, ukeshvile 35 t, uketimer 40 t, skiftlengde og kveld-/natteserier er innenfor grensene.</div>`;
+  if (!feil.length) return `<div class="status ok">✓ Ingen brudd funnet (${esc(kontekst)}): døgnhvile 11 t, ukeshvile 35 t, uketimer 40 t, skiftlengde, kveld- og natteserier, arbeidsdager på rad og fri etter helg er innenfor grensene.</div>`;
   let html = `<div class="status brudd">✗ ${feil.length} mulig(e) lovbrudd (${esc(kontekst)}):<ul>`;
   for (const f of feil) html += `<li>${esc(f)}</li>`;
   return html + '</ul></div>';

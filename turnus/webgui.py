@@ -15,7 +15,7 @@ from .ics_export import bygg_ics
 from .modeller import SkiftDef
 from .cpsat_generator import loes_med_cpsat, tilgjengelig as cpsat_tilgjengelig
 from .generator import Plan, TurnusGenerator
-from .ics_import import les_ics, les_ics_tekst
+from .ics_import import les_ics_tekst
 from .modeller import Skift
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"

@@ -327,7 +327,6 @@ def loes_med_cpsat(
                 vars_d = [x[a.id, d, sd.navn] for sd in skift_defs if (a.id, d, sd.navn) in x]
                 if not vars_d:
                     continue
-                model.Add(sum(vars_d) <= 1)
                 b = model.NewBoolVar(f"arb_{a.id}_{d.isoformat()}")
                 model.Add(b == sum(vars_d))
                 arb[d] = b
@@ -339,7 +338,7 @@ def loes_med_cpsat(
                 ]
                 if lange:
                     lvb = model.NewBoolVar(f"lv_{a.id}_{d.isoformat()}")
-                    model.Add(sum(lange) <= lvb)
+                    model.Add(lvb == sum(lange))
                     lv[d] = lvb
             for d in datoer:
                 if d.weekday() == 0:

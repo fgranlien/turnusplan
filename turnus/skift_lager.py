@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from .lager import skriv_atomisk
-from .modeller import LANGVAKT_SKIFT, SkiftDef
+from .modeller import SkiftDef
 
 FIL = Path(__file__).resolve().parent.parent / "skift.json"
 

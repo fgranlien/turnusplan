@@ -8,7 +8,7 @@ from turnus import regler
 from turnus.demo_data import MODALITETER, bygg_ansatte, bygg_behov, skift_defs_for, standard_bemanning
 from turnus.generator import TurnusGenerator
 from turnus.ics_import import les_ics
-from turnus.modeller import Skift, SkiftDef
+from turnus.modeller import Skift
 
 UKEDAGER = ["man", "tir", "ons", "tor", "fre", "lør", "søn"]
 

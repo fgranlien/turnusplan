@@ -3,6 +3,21 @@
 Versjonsnummerering: **heltall** (2.0 → 3.0) for større omstruktureringer,
 **desimal** (2.3 → 2.4) for mindre endringer og forbedringer.
 
+## 2.27 – Kodegjennomgang og UI-rydding
+
+- Gjennomlesing av hele kodebasen; rettet og ryddet:
+  - CP-SAT: fjernet overflødig «maks ett skift per dag»-begrensning i
+    fri-etter-helg-blokken (finnes allerede globalt), og språk-bool for
+    langvaktshelg er nå eksakt (`==` i stedet for `<=`)
+  - Fjernet ubrukte importer (`SkiftDef` i main.py, `LANGVAKT_SKIFT` i
+    skift_lager.py, `les_ics` i webgui.py)
+- **UI:** steget «Periode og motor» heter nå «Periode, motor og regler» og er
+  delt i tydelige rader – tariff/helgefrekvens/motor for seg og
+  belastningsgrensene (kvelder, netter, arbeidsdager, fri etter helg) samlet
+  under egen merkelapp
+- Valideringstekstene (OK-melding og vaktbytte) nevner nå også arbeidsdager
+  på rad og fri etter helg
+
 ## 2.26 – Regler fra ansattes tilbakemeldinger: fri etter helg, maks arbeidsdager, helgevariasjon
 
 - **Fri etter helg (ny valgbar regel, på som standard):** ingen vakt mandagen
